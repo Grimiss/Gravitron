@@ -2,7 +2,7 @@ import * as T from 'three';
 export function spaceFX({scene,ship,camera,controls,planets,colors,status,select,back}){
 const original=[0xe9bd7d,0x6dd9e7,0xd99bdc,0x8ed8ac,0xbca4fa,0x9bc4f3];let track=false,view=0,wave=0,selected=0,anomaly=null,time=0,auto=true;
 function spread(i,n,min,max){const y=1-2*(i+.5)/n,a=i*2.399963,r=min+(max-min)*((i*.618033913312+.37)%1),k=Math.sqrt(1-y*y);return new T.Vector3(Math.cos(a)*k*r,y*r,Math.sin(a)*k*r)}
-const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.45';
+const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.46';
 const bar=document.createElement('div');panel.append(bar);function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=()=>fn(b);bar.append(b);return b}
 function mat(c){return new T.MeshBasicMaterial({color:c,wireframe:true})}
 function mesh(g,c,parent){const m=new T.LineSegments(new T.EdgesGeometry(g,18),new T.LineBasicMaterial({color:c}));parent.add(m);return m}
