@@ -1,7 +1,7 @@
 import * as T from 'three';
 export function spaceFX({scene,ship,camera,controls,planets,colors,status,select,back}){
 const original=[0xe9bd7d,0x6dd9e7,0xd99bdc,0x8ed8ac,0xbca4fa,0x9bc4f3];let track=false,view=0,wave=0,selected=0,anomaly=null,time=0,auto=true;
-const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.10';
+const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.11';
 const bar=document.createElement('div');panel.append(bar);function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=()=>fn(b);bar.append(b);return b}
 function mat(c){return new T.MeshBasicMaterial({color:c,wireframe:true})}
 function mesh(g,c,parent){const m=new T.LineSegments(new T.EdgesGeometry(g,18),new T.LineBasicMaterial({color:c}));parent.add(m);return m}
@@ -45,4 +45,4 @@ if(view!==2){ctx.restore();camera.updateMatrixWorld();shipPreview.position.copy(
 ctx.restore();if(black&&u>.9){ctx.fillStyle='rgba(0,0,0,'+((u-.9)*10)+')';ctx.fillRect(0,0,w,h)}if(u>=1){if(black)for(const {o,p,s,q} of anomaly.objects){o.position.copy(p);o.scale.copy(s);o.quaternion.copy(q);o.visible=o!==ship||view!==2;o.traverse(m=>{if(m.material&&m.material.userData.originalOpacity!==undefined){m.material.opacity=m.material.userData.originalOpacity;m.material.transparent=m.material.userData.originalTransparent;}})}anomaly=null;status.textContent='GRAVITRON / UNIVERSE '+sector}}
 const pad=navigator.getGamepads?.()[0];if(pad){const press=i=>pad.buttons[i]?.pressed&&!prev[i];if(press(0))send(aliens[selected]);if(press(1))event('BLACK HOLE');if(press(2))event('WORMHOLE');if(press(3))back();if(press(14))selected=(selected+11)%12;if(press(15))selected=(selected+1)%12;if(press(4))wave=(wave+3)%4;if(press(5))wave=(wave+1)%4;prev=pad.buttons.map(b=>b.pressed);if(view===0){const x=pad.axes[2]||0,y=pad.axes[3]||0;if(Math.abs(x)>.15||Math.abs(y)>.15){const v=camera.position.clone().sub(ship.position),s=new T.Spherical().setFromVector3(v);s.theta-=x*dt;s.phi=T.MathUtils.clamp(s.phi+y*dt,.1,3.04);camera.position.copy(ship.position).add(new T.Vector3().setFromSpherical(s))}}}
 if(view!==0){camera.position.copy(ship.position).add(new T.Vector3(0,view===1?110:25,view===1?-380:95).applyQuaternion(ship.quaternion));camera.lookAt(ship.position.clone().add(new T.Vector3(0,0,500).applyQuaternion(ship.quaternion)))}
-}return {update,center:()=>{camera.updateMatrixWorld();return hole.position.clone().project(camera)},fold:()=>anomaly?.kind==='BLACK HOLE'?Math.min(1,anomaly.age/29):0}}
+}return {update,busy:()=>!!anomaly,center:()=>{camera.updateMatrixWorld();return hole.position.clone().project(camera)},fold:()=>anomaly?.kind==='BLACK HOLE'?Math.min(1,anomaly.age/29):0}}
