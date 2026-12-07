@@ -106,7 +106,7 @@ export function roverVertical(state,ground,dt){
  return {y,vy,grounded,floor:ground};
 }
 
-export function overdrive({ship,camera,controls,status}){
+export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const scene=new T.Scene();scene.background=new T.Color(0x030409);scene.fog=new T.FogExp2(0x07160c,.00021);
  scene.add(new T.HemisphereLight(0xc8d7f0,0x716478,2.1));
  const sunlight=new T.DirectionalLight(0xf6e9d7,2.2);sunlight.position.set(-5,3,-4);scene.add(sunlight);
@@ -117,7 +117,7 @@ export function overdrive({ship,camera,controls,status}){
  const horizon=createLunarLandmark();scene.add(horizon);
  function positionHorizon(){horizon.position.copy(craft.position).add(landmarkOffset);}
  const craft=ship.clone(true);scene.add(craft);
- // Retract all orbit rods and mounts; the rover carries just the two upper rear aerials.
+ // Hide the orbit hardware; the rover has its own rear pair and half-length front pair.
  for(const o of craft.children)if(o.userData.orbitWing||o.userData.antenna||(o.isLine&&o.geometry.attributes.position.count===2))o.visible=false;
  const metal=new T.MeshBasicMaterial({color:0x242b3b}),rimMat=new T.LineBasicMaterial({color:0x8c9cae});
  function outlined(g,mat,lineMat=rimMat){const group=new T.Group();group.add(new T.Mesh(g,mat),new T.LineSegments(new T.EdgesGeometry(g),lineMat));return group;}
@@ -132,6 +132,14 @@ export function overdrive({ship,camera,controls,status}){
   g.position.copy(base);g.add(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),tip]),new T.LineBasicMaterial({color:0xc9d7ee})));
   const lamp=new T.Mesh(new T.SphereGeometry(4,8,6),new T.MeshBasicMaterial({color:0x9bc4f3}));lamp.position.copy(tip);g.add(lamp);craft.add(g);aerial.push({g,lamp,glow:0});
  }
+ const frontAerials=frontAntennae.map(({base,tip})=>{
+  const g=new T.Group();g.name='Rover front antenna';g.position.copy(base);craft.add(g);
+  const half=tip.clone().sub(base).multiplyScalar(.5);
+  const rod=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),half]),new T.LineBasicMaterial({color:0xc9d7ee}));
+  const cap=new T.Mesh(new T.SphereGeometry(3,8,6),new T.MeshBasicMaterial({color:0x9bc4f3}));cap.position.copy(half);
+  g.add(rod,cap);g.visible=false;
+  return g;
+ });
  const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map();
  const {result:landmarks,fixed}=landmarkSites();let obstacles=[];
@@ -313,6 +321,7 @@ export function overdrive({ship,camera,controls,status}){
   enter(){
    age=0;departure=-1;yaw=0;speed=0;bank=0;pitch=0;packet=null;wave.visible=false;signalWait=1.5;vertical=null;manualTime=0;avoidSide=0;
    craft.position.set(0,2500,0);for(const f of flybys){f.curve=null;f.cycle=-1;f.ship.visible=false;}craft.quaternion.identity();craft.scale.setScalar(.4);
+   for(const g of frontAerials){g.visible=false;g.scale.setScalar(.001);}
    for(const a of aerial){a.glow=0;a.g.scale.setScalar(.001);a.lamp.material.color.setHex(0x9bc4f3);}
    controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream();
   },
@@ -362,6 +371,7 @@ export function overdrive({ship,camera,controls,status}){
    }
    craft.quaternion.slerp(rot.setFromEuler(euler.set(pitch,yaw,bank,'YXZ')),1-Math.exp(-dt*7));
    const ext=smoothstep(age,6,9)*(departure>=0?1-smoothstep(departure,0,2):1);
+   for(const g of frontAerials){g.visible=ext>.005;g.scale.setScalar(Math.max(.001,ext));}
    for(const a of aerial){a.g.scale.setScalar(Math.max(.001,ext));if(a.glow<age)a.lamp.material.color.setHex(0x9bc4f3);}
    for(const {pivot,x,z,arm} of wheels){pivot.scale.setScalar(Math.max(.001,fold));pivot.position.set(x*(42+63*fold),-10-23*fold,z*65);arm.position.set(x*(35+35*fold),-10-23*fold,z*65);arm.scale.set(Math.max(.001,70*fold),Math.max(.001,fold),Math.max(.001,fold));}
    stream();transmit(dt,ready&&ext>.8);

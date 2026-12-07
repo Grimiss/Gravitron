@@ -15,7 +15,16 @@ assert.equal(roverSweep(100,0,0,200,block),1);
 assert.equal(roverSweep(0,17,0,-200,block),1);
 assert(roverDetour(0,-180,0,250,block));assert.equal(roverDetour(300,0,0,200,block),null);
 globalThis.document={body:{dataset:{}}};Object.defineProperty(globalThis,'navigator',{value:{getGamepads:()=>[]}});
-const status={},camera=new T.PerspectiveCamera(),w=overdrive({ship:new T.Group(),camera,status,controls:{target:new T.Vector3(),update(){}}});w.enter();
+const frontAntennae=[-28.8,28.8].map(x=>({base:new T.Vector3(x,7.2,108),tip:new T.Vector3(x,7.2,166)}));
+const status={},camera=new T.PerspectiveCamera(),w=overdrive({frontAntennae,ship:new T.Group(),camera,status,controls:{target:new T.Vector3(),update(){}}});w.enter();
+const front=w.craft.children.filter(c=>c.name==='Rover front antenna');
+assert.equal(front.length,2);
+assert(front.every(g=>!g.visible));
+for(let i=0;i<front.length;i++){
+ const g=front[i],{base,tip}=frontAntennae[i],positions=g.children[0].geometry.attributes.position;
+ assert(g.position.equals(base));
+ assert(Math.abs(new T.Vector3().fromBufferAttribute(positions,1).length()-tip.distanceTo(base)/2)<1e-5);
+}
 const clusters=w.scene.children.filter(c=>c.name==='Dome settlement');
 assert.equal(new Set(clusters.map(c=>c.userData.mixChannel)).size,4);
 for(const cluster of clusters){
@@ -44,5 +53,6 @@ for(let i=0;i<440;i++){
  min=Math.min(min,Math.hypot(w.craft.position.x-x,w.craft.position.z-z));
 }
 assert(min>=98.8);assert(w.craft.position.z>z+140||Math.abs(w.craft.position.x-x)>190, 'autopilot travels around radar');
-w.depart();let i=0;while(!w.update(.025,{cruise:35})&&i++<500);assert(i<500);w.exit();
+assert(front.every(g=>g.visible&&g.scale.x===1),'front antennas extend after landing');
+w.depart();let i=0;while(!w.update(.025,{cruise:35})&&i++<500);assert(i<500);assert(front.every(g=>!g.visible),'front antennas retract for ascent');w.exit();
 console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, four colours, max-speed stopping, reversing, steering around and ascent passed');
