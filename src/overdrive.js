@@ -184,6 +184,49 @@ export function overdrive({ship,camera,controls,status}){
   for(const [key,g] of tiles)if(!keep.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);const f=features.get(key);if(f)discard(f);features.delete(key);}
   obstacles=[...features.values()].filter(Boolean).flatMap(f=>f.solids);
  }
+ // Drifting patrols complement the pad launches. Each pass is anchored once
+ // in world space so the fleet does not slide or reset as the rover moves.
+ const traffic=new T.Group();traffic.name='Overdrive UFO traffic';scene.add(traffic);
+ const flybys=Array.from({length:6},(_,i)=>{
+  const ship=addAlienHull(new T.Group(),i,alienColors[i]);ship.name='UFO flyby';ship.scale.setScalar(.78+i%3*.12);
+  ship.visible=false;traffic.add(ship);
+  const materials=[...new Set(ship.children.map(m=>m.material))];
+  for(const m of materials){m.transparent=true;m.opacity=0;m.depthWrite=false;}
+  return {ship,materials,curve:null,cycle:-1,period:33+i*2,phase:5+i*4,channel:i%4,high:i%3===2};
+ });
+ const targetPoint=new T.Vector3(),tangent=new T.Vector3();
+ function updateFlybys(sources){
+  const density=clamp(Number(document.body.dataset.gravitronDensity??1),0,2);
+  const count=[3,5,6][density]??5;
+  for(let i=0;i<flybys.length;i++){
+   const f=flybys[i],clock=age+f.phase,cycle=Math.floor(clock/f.period);
+   if(i>=count){f.ship.visible=false;continue;}
+   if(f.cycle!==cycle||!f.curve){
+    f.cycle=cycle;
+    const sign=(i+cycle)%2?-1:1,angle=yaw+(i-2)*.14;
+    const sin=Math.sin(angle),cos=Math.cos(angle),x=craft.position.x,z=craft.position.z;
+    const base=terrainHeight(x,z);
+    const point=(side,forward,height)=>new T.Vector3(x+cos*side+sin*forward,base+height,z-sin*side+cos*forward);
+    const climb=f.high||(i+cycle)%4===3;
+    f.curve=new T.CubicBezierCurve3(
+     point(sign*1980,1040+i*70,climb?680:250+i%3*48),
+     point(sign*620,600+i*45,climb?190:95+i%2*37),
+     point(-sign*730,660+i*40,climb?320:100+i%3*44),
+     point(-sign*(climb?1610:2300),climb?2810:1650,climb?5300:380)
+    );
+   }
+   const t=(clock%f.period)/f.period;
+   const alpha=smoothstep(t,0,.12)*(1-smoothstep(t,.82,1));
+   f.ship.visible=alpha>.018;
+   if(!f.ship.visible)continue;
+   f.curve.getPoint(t,f.ship.position);f.curve.getTangent(t,tangent);
+   f.ship.lookAt(targetPoint.copy(f.ship.position).add(tangent));
+   f.ship.rotateZ(Math.sin(t*Math.PI*2+i)*.14);
+   for(const m of f.materials)m.opacity=alpha;
+   const dist=f.ship.position.distanceToSquared(craft.position);
+   if(alpha>.55&&dist<1650**2&&dist>150**2)sources.push({p:f.ship.position.clone(),c:colors[f.channel],name:'ALIEN CRAFT'});
+  }
+ }
  const waveGeo=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(48*3),3));
  const wave=new T.Line(waveGeo,new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.91}));wave.frustumCulled=false;wave.visible=false;scene.add(wave);
  let age=0,departure=-1,yaw=0,speed=0,signalWait=1.5,packet=null,vertical=null,bank=0,pitch=0;
@@ -208,6 +251,7 @@ export function overdrive({ship,camera,controls,status}){
     if(local>10&&f.ufo.visible&&f.ufo.position.distanceToSquared(craft.position)<2150**2)sources.push({p:f.ufo.position.clone(),c:colors[(f.channel+1)%4],name:'ALIEN CRAFT'});
    }
   }
+  updateFlybys(sources);
   if(!ready||departure>=0){packet=null;wave.visible=false;return;}
   if(!packet){
    signalWait-=dt;
@@ -236,7 +280,7 @@ export function overdrive({ship,camera,controls,status}){
   scene,craft,
   enter(){
    age=0;departure=-1;yaw=0;speed=0;bank=0;pitch=0;packet=null;wave.visible=false;signalWait=1.5;vertical=null;manualTime=0;avoidSide=0;
-   craft.position.set(0,2500,0);craft.quaternion.identity();craft.scale.setScalar(.4);
+   craft.position.set(0,2500,0);for(const f of flybys){f.curve=null;f.cycle=-1;f.ship.visible=false;}craft.quaternion.identity();craft.scale.setScalar(.4);
    for(const a of aerial){a.glow=0;a.g.scale.setScalar(.001);a.lamp.material.color.setHex(0x9bc4f3);}
    controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream();
   },
