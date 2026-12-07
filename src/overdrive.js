@@ -1,3 +1,4 @@
+import {getDensity} from './density.js';
 import {roverSweep,roverDetour} from './roverClearance.js';
 import {createLunarLandmark,landmarkOffset} from './lunarLandmark.js';
 import {addAlienHull,alienColors} from './alienHull.js';
@@ -16,12 +17,19 @@ const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-
  .map(([x,z,r])=>[x*2.15+90,z*2.15+30,Math.round(r*2.2)]);
 const radarFootprint=[0,0,62],padFootprint=[-139,154,49];
 const radarStandHeight=37;
-const signature=[
- ['0,0',244,670,1,true,6],
- ['-1,0',-390,730,0,true,9],
- ['0,1',630,1280,2,true,21],
- ['-1,1',-620,1390,3,true,20]
-];
+// A separate, much wider grid keeps settlements clustered internally, but
+// leaves long open stretches between them. The same coordinates always
+// produce the same settlement, even after its terrain has streamed out.
+const SETTLEMENT_SPACING=3200, HOME_X=244, HOME_Z=670, SITE_SHIFT=450;
+const settlementRadius=SITE_SHIFT+950;
+const channelAt=(x,z)=>((1+x+3*z)%4+4)%4;
+export function settlementAt(ix,iz){
+ const home=ix===0&&iz===0;
+ const x=HOME_X+ix*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,66)-.5)*320);
+ const z=HOME_Z+iz*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,67)-.5)*320);
+ const site=findSite(x,z,true,[],SITE_SHIFT);
+ return site&&{site,channel:channelAt(ix,iz),phase:home?6:hash(ix,iz,68)*48};
+}
 const footprintDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const around=(dx,dz,max)=>{
  const points=[[dx,dz]];
@@ -66,14 +74,6 @@ export function findSite(x,z,station,blocked=[],maxShift=240,bounds=null){
   if(++attempts>=42&&best.domes.length>=5)break;
  }
  return best&&best.domes.length>=4?best:null;
-}
-function landmarkSites(){
- const result=new Map(),fixed=[];
- for(const [key,x,z,channel,station,phase] of signature){
-  const site=findSite(x,z,station,fixed,540);
-  if(site){result.set(key,{site,channel,station,phase});fixed.push(...site.area);}
- }
- return {result,fixed};
 }
 function bowl(c,x,z){
  const q=((x-c.x)**2+(z-c.z)**2)/c.r**2;
@@ -141,8 +141,8 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   return g;
  });
  const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
- const tiles=new Map(),features=new Map();
- const {result:landmarks,fixed}=landmarkSites();let obstacles=[];
+ const tiles=new Map(),features=new Map(),surveyed=new Map();
+ let obstacles=[];
  let tileX=NaN,tileZ=NaN;
  function makeTile(ix,iz){
   const near=[...first];
@@ -201,27 +201,37 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  function stream(){
   const cx=Math.floor(craft.position.x/TILE),cz=Math.floor(craft.position.z/TILE);
   if(cx===tileX&&cz===tileZ)return;tileX=cx;tileZ=cz;
-  const keep=new Set();
-  for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
-   const x=cx+i,z=cz+j,key=x+','+z;keep.add(key);
-   if(!tiles.has(key))tiles.set(key,makeTile(x,z));
-   if(!features.has(key)){
-    const h=hash(x,z,65);
-    const signature=landmarks.get(key);
-    if(signature){
-     features.set(key,makeFeature(signature.site,signature.channel,signature.station,signature.phase));
-    }else if(h<.27){
-     const station=h<.095;
-     const bounds={x:x*TILE,z:z*TILE};
-     const tx=(x+.48)*TILE,tz=(z+.5)*TILE;
-     const site=findSite(tx,tz,station,fixed,180,bounds);
-     const fallback=station&&!site?findSite(tx,tz,false,fixed,180,bounds):null;
-     features.set(key,site||fallback?makeFeature(site??fallback,((x+3*z)%4+4)%4,station&&!!site,hash(x,z,68)*48):null);
-    }else features.set(key,null);
-
+  const keepTiles=new Set(),keepFeatures=new Set(),keepSurveys=new Set(),blocked=[];
+  const minX=(cx-2)*TILE,maxX=(cx+3)*TILE,minZ=(cz-2)*TILE,maxZ=(cz+3)*TILE;
+  // Survey all settlements that could overlap these terrain tiles before
+  // placing standalone radars. Unload the geometry and survey as we move on.
+  for(let i=Math.ceil((minX-settlementRadius-HOME_X)/SETTLEMENT_SPACING);i<=Math.floor((maxX+settlementRadius-HOME_X)/SETTLEMENT_SPACING);i++){
+   for(let j=Math.ceil((minZ-settlementRadius-HOME_Z)/SETTLEMENT_SPACING);j<=Math.floor((maxZ+settlementRadius-HOME_Z)/SETTLEMENT_SPACING);j++){
+    const key='settlement:'+i+','+j;keepSurveys.add(key);
+    if(!surveyed.has(key))surveyed.set(key,settlementAt(i,j));
+    const survey=surveyed.get(key);
+    if(!survey)continue;
+    const {site,channel,phase}=survey;
+    blocked.push(...site.area);
+    if(!site.area.some(o=>o.x+o.r>=minX&&o.x-o.r<=maxX&&o.z+o.r>=minZ&&o.z-o.r<=maxZ))continue;
+    keepFeatures.add(key);
+    if(!features.has(key))features.set(key,makeFeature(site,channel,true,phase));
    }
   }
-  for(const [key,g] of tiles)if(!keep.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);const f=features.get(key);if(f)discard(f);features.delete(key);}
+  for(const key of surveyed.keys())if(!keepSurveys.has(key))surveyed.delete(key);
+  for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
+   const x=cx+i,z=cz+j,key=x+','+z;keepTiles.add(key);
+   if(!tiles.has(key))tiles.set(key,makeTile(x,z));
+   if(hash(x,z,65)>=.16)continue;
+   keepFeatures.add(key);
+   if(!features.has(key)){
+    const bounds={x:x*TILE,z:z*TILE};
+    const site=findSite((x+.48)*TILE,(z+.5)*TILE,false,blocked,180,bounds);
+    features.set(key,site?makeFeature(site,channelAt(x,z),false,hash(x,z,68)*48):null);
+   }
+  }
+  for(const [key,g] of tiles)if(!keepTiles.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);}
+  for(const [key,f] of features)if(!keepFeatures.has(key)){if(f)discard(f);features.delete(key);}
   obstacles=[...features.values()].filter(Boolean).flatMap(f=>f.solids);
  }
  // Drifting patrols complement the pad launches. Each pass is anchored once
@@ -236,7 +246,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  });
  const targetPoint=new T.Vector3(),tangent=new T.Vector3();
  function updateFlybys(sources){
-  const density=clamp(Number(document.body.dataset.gravitronDensity??1),0,2);
+  const density=getDensity();
   const count=[3,5,6][density]??5;
   for(let i=0;i<flybys.length;i++){
    const f=flybys[i],clock=age+f.phase,cycle=Math.floor(clock/f.period);

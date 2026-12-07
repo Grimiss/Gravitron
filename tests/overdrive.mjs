@@ -1,6 +1,6 @@
 import * as T from 'three';
 import assert from 'node:assert/strict';
-import {findSite,overdrive} from '../src/overdrive.js';
+import {findSite,overdrive,settlementAt} from '../src/overdrive.js';
 import {roverSweep,roverDetour} from '../src/roverClearance.js';
 assert.equal(findSite(0,560,false,[],0),null);
 assert.equal(findSite(0,740,false,[],0),null);
@@ -26,7 +26,7 @@ for(let i=0;i<front.length;i++){
  assert(Math.abs(new T.Vector3().fromBufferAttribute(positions,1).length()-tip.distanceTo(base)/2)<1e-5);
 }
 const clusters=w.scene.children.filter(c=>c.name==='Dome settlement');
-assert.equal(new Set(clusters.map(c=>c.userData.mixChannel)).size,4);
+assert.equal(clusters.length,1,'landing region has only the home settlement');
 for(const cluster of clusters){
  const domes=cluster.children.filter(c=>c.name==='Domestic dome');
  assert(domes.length>=4,'retain a clustered settlement layout');
@@ -55,4 +55,24 @@ for(let i=0;i<440;i++){
 assert(min>=98.8);assert(w.craft.position.z>z+140||Math.abs(w.craft.position.x-x)>190, 'autopilot travels around radar');
 assert(front.every(g=>g.visible&&g.scale.x===1),'front antennas extend after landing');
 w.depart();let i=0;while(!w.update(.025,{cruise:35})&&i++<500);assert(i<500);assert(front.every(g=>!g.visible),'front antennas retract for ascent');w.exit();
+// Drive out of the landing region and check that whole new settlements
+// stream in. Visiting the same stretch again must keep its layout.
+w.enter();
+step(.025,335,{pilot:false,cruise:0});
+w.craft.position.set(1050,30,1250);
+step(.05,440,{pilot:false,cruise:100,y:-1});
+assert(w.craft.position.z>6900,'free drive reaches multiple outer districts');
+const outer=settlementAt(0,2);
+assert(w.scene.children.some(c=>c.name==='Dome settlement'&&c.position.x===outer.site.x&&c.position.z===outer.site.z));
+w.craft.position.set(0,30,0);step(.05,1,{pilot:false,cruise:0});
+assert(w.scene.children.some(c=>c.name==='Dome settlement'&&c.position.x===o.position.x&&c.position.z===o.position.z));
+assert(!w.scene.children.some(c=>c.name==='Dome settlement'&&c.position.x===outer.site.x&&c.position.z===outer.site.z));
+const network=[];
+for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+ const {site,channel}=settlementAt(i,j);
+ assert(site.domes.length>=4);
+ for(const other of network)assert(Math.hypot(site.x-other.x,site.z-other.z)>2100);
+ network.push({...site,channel});
+}
+assert.equal(new Set(network.map(o=>o.channel)).size,4);
 console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, four colours, max-speed stopping, reversing, steering around and ascent passed');

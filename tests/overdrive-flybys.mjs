@@ -1,7 +1,8 @@
 import * as T from 'three';
 import assert from 'node:assert/strict';
 import {overdrive} from '../src/overdrive.js';
-globalThis.document={body:{dataset:{gravitronDensity:'2'}}};Object.defineProperty(globalThis,'navigator',{value:{getGamepads:()=>[]}});
+import {setDensity} from '../src/density.js';
+setDensity(2);globalThis.document={body:{dataset:{}}};Object.defineProperty(globalThis,'navigator',{value:{getGamepads:()=>[]}});
 const world=overdrive({ship:new T.Group(),camera:new T.PerspectiveCamera(),status:{},controls:{target:new T.Vector3(),update(){}}});world.enter();
 const fly=world.scene.getObjectByName('Overdrive UFO traffic'),old=new Map();
 assert.equal(fly.children.length,6);
@@ -20,5 +21,5 @@ for(let i=0;i<2000;i++){
  }
 }
 assert(maxCount>=5&&maxAltitude>3200&&lowPasses>20);
-document.body.dataset.gravitronDensity='0';world.update(.04,{cruise:0,pilot:false});assert(fly.children.filter(o=>o.visible).length<=3);
+setDensity(0);world.update(.04,{cruise:0,pilot:false});assert(fly.children.filter(o=>o.visible).length<=3);
 console.log({maxCount,maxAltitude:Math.round(maxAltitude),lowPasses},'low passes, high departures, continuous paths and density passed');
