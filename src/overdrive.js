@@ -21,17 +21,17 @@ const radarStandHeight=37;
 // A separate, much wider grid keeps settlements clustered internally, but
 // leaves long open stretches between them. The same coordinates always
 // produce the same settlement, even after its terrain has streamed out.
-const SETTLEMENT_SPACING=3200, HOME_X=244, HOME_Z=670, SITE_SHIFT=450;
+const SETTLEMENT_SPACING=2250, HOME_X=244, HOME_Z=670, SITE_SHIFT=450;
 const settlementRadius=SITE_SHIFT+950;
 const channelAt=(x,z)=>{const n=channels.length;return channels[((1+x+2*z)%n+n)%n];};
 export function settlementAt(ix,iz){
  const home=ix===0&&iz===0;
- const x=HOME_X+ix*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,66)-.5)*320);
- const z=HOME_Z+iz*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,67)-.5)*320);
+ const x=HOME_X+ix*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,66)-.5)*240);
+ const z=HOME_Z+iz*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,67)-.5)*240);
  const site=findSite(x,z,true,[],SITE_SHIFT);
  return site&&{site,channel:channelAt(ix,iz),phase:home?6:hash(ix,iz,68)*48};
 }
-const footprintDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const closerThan=(a,b,r)=>(a.x-b.x)**2+(a.z-b.z)**2<r*r;
 const around=(dx,dz,max)=>{
  const points=[[dx,dz]];
  for(let d=30;d<=max;d+=30)for(let i=0;i<16;i++){
@@ -40,6 +40,7 @@ const around=(dx,dz,max)=>{
  }
  return points;
 };
+const domePlans=dwellings.map(([dx,dz,r])=>({r,spots:around(dx,dz,180)}));
 // Dome sites are packed individually so the larger buildings can wrap around a
 // crater while keeping each enlarged foundation (and collider) fully clear.
 export function findSite(x,z,station,blocked=[],maxShift=240,bounds=null){
@@ -49,12 +50,12 @@ export function findSite(x,z,station,blocked=[],maxShift=240,bounds=null){
  const clear=(o,placed=[])=>{
   if(bounds&&(o.x-o.r<bounds.x||o.x+o.r>bounds.x+TILE||o.z-o.r<bounds.z||o.z+o.r>bounds.z+TILE))return false;
   return Math.hypot(o.x,o.z)>=o.r+110
-   &&!near.some(c=>footprintDistance(o,c)<o.r+1.35*c.r+14)
-   &&!blocked.some(q=>footprintDistance(o,q)<o.r+q.r+14)
-   &&!placed.some(q=>footprintDistance(o,q)<o.r+q.r+9);
+   &&!near.some(c=>closerThan(o,c,o.r+1.35*c.r+14))
+   &&!blocked.some(q=>closerThan(o,q,o.r+q.r+14))
+   &&!placed.some(q=>closerThan(o,q,o.r+q.r+9));
  };
  const make=(a,b,[dx,dz,r])=>({x:a+dx,z:b+dz,r});
- const plans=station?dwellings.map(([dx,dz,r])=>({r,spots:around(dx,dz,180)})):[];
+ const plans=station?domePlans:[];
  let best=null,attempts=0;
  for(const [a,b] of around(x,z,maxShift)){
   const radar=make(a,b,radarFootprint);
@@ -217,18 +218,38 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  }
  let obstacles=[];
  let tileX=NaN,tileZ=NaN;
+ // The lunar grid and its wire edges share one set of indices across
+ // every tile. Only the positions, including crater heights, are unique.
+ const triangles=[],edges=[];
+ for(let j=0;j<=RES;j++)for(let i=0;i<=RES;i++){
+  const a=j*(RES+1)+i,b=a+RES+1,d=a+1;
+  if(i<RES)edges.push(a,d);
+  if(j<RES)edges.push(a,b);
+  if(i<RES&&j<RES){triangles.push(a,b,d,b,b+1,d);edges.push(b,d);}
+ }
+ const triIndex=new T.Uint16BufferAttribute(triangles,1),edgeIndex=new T.Uint16BufferAttribute(edges,1);
  function makeTile(ix,iz){
-  const near=[...first];
+  const near=[...first],x0=ix*TILE,z0=iz*TILE;
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)near.push(...craters(ix+i,iz+j));
-  const g=new T.PlaneGeometry(TILE,TILE,RES,RES);g.rotateX(-Math.PI/2);g.translate((ix+.5)*TILE,0,(iz+.5)*TILE);
-  const pos=g.attributes.position;
-  for(let i=0;i<pos.count;i++){
-   const x=pos.getX(i),z=pos.getZ(i),h=terrainHeight(x,z,near);
-   pos.setY(i,h);
+  const relevant=near.filter(({x,z,r})=>x+1.35*r>=x0&&x-1.35*r<=x0+TILE&&z+1.35*r>=z0&&z-1.35*r<=z0+TILE);
+  const positions=new Float32Array((RES+1)**2*3),step=TILE/RES;
+  let k=0;
+  for(let j=0;j<=RES;j++)for(let i=0;i<=RES;i++){
+   const x=x0+i*step,z=z0+j*step;
+   positions[k++]=x;positions[k++]=terrainHeight(x,z,relevant);positions[k++]=z;
   }
-  const ground=new T.Mesh(g,surfaceMat);const wire=new T.LineSegments(new T.WireframeGeometry(g),gridMat);wire.position.y=.35;ground.add(wire);scene.add(ground);
+  // Store identical vertices in both buffers, allowing independent GPU disposal.
+  const geometry=index=>new T.BufferGeometry().setIndex(index.clone()).setAttribute('position',new T.BufferAttribute(positions,3));
+  const ground=new T.Mesh(geometry(triIndex),surfaceMat);ground.name='Lunar terrain tile';
+  const wire=new T.LineSegments(geometry(edgeIndex),gridMat);wire.position.y=.35;ground.add(wire);
   return ground;
  }
+ const warmTiles=new Map();
+ function activateTile(x,z,key){
+  const ground=warmTiles.get(key)??makeTile(x,z);warmTiles.delete(key);
+  tiles.set(key,ground);scene.add(ground);vertexTileX=NaN;
+ }
+ function freeTile(g){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());}
  function makeFeature(site,channel,station,phase){
   const {x,z,area}=site;
   const group=new T.Group(),y=terrainHeight(x,z);group.position.set(x,y,z);scene.add(group);
@@ -241,7 +262,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   const points=[new T.Vector2(0,0),new T.Vector2(10,1),new T.Vector2(23,5),new T.Vector2(39,14),new T.Vector2(52,26)];
   dish.name='Mixing radar';dish.add(outlined(new T.LatheGeometry(points,18),signalShade,signalTrim));
   const feed=new T.Mesh(new T.SphereGeometry(5,8,6),new T.MeshBasicMaterial({color:colors[channel]}));feed.position.y=48;dish.add(feed);
-  let ufo=null,px=0,pz=0;
+  let ufo=null,px=0,pz=0,padY=0;
   if(station){
    // The wide domes and the outboard shuttle pad each have their own surveyed footprint.
    px=x+padFootprint[0];pz=z+padFootprint[1];
@@ -261,19 +282,35 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     const rim=new T.Mesh(new T.TorusGeometry(r,1.4,4,36),trim);rim.rotation.x=-Math.PI/2;g.add(rim);
     const airlock=outlined(new T.BoxGeometry(18,14,15),metal,signalTrim);airlock.position.set(0,0,-r+1);g.add(airlock);
    }
-   const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.52),side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,terrainHeight(px,pz)-y+2,pz-z);group.add(pad);
+   padY=terrainHeight(px,pz);
+   const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.52),side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,padY-y+2,pz-z);group.add(pad);
    const variant=Math.floor(phase)%3;
    ufo=addAlienHull(new T.Group(),variant,color);ufo.scale.setScalar(.87);scene.add(ufo);
   }
-  return {group,dish,feed,ufo,px,pz,channel,phase,x,z,solids:station?area.slice(0,-1):area};
+  return {group,dish,feed,ufo,px,pz,padY,channel,phase,x,z,solids:station?area.slice(0,-1):area};
  }
  function discard(f){
   scene.remove(f.group);if(f.ufo)scene.remove(f.ufo);
   for(const root of [f.group,f.ufo])root?.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&![metal,rimMat].includes(o.material))o.material.dispose();});
  }
- function stream(){
+ let streamJob=null;
+ function stream(landing=false){
   const cx=Math.floor(craft.position.x/TILE),cz=Math.floor(craft.position.z/TILE);
-  if(cx===tileX&&cz===tileZ)return;tileX=cx;tileZ=cz;
+  if(cx!==tileX||cz!==tileZ){
+   const jumped=Number.isFinite(tileX)&&Math.max(Math.abs(cx-tileX),Math.abs(cz-tileZ))>1;
+   const first=!Number.isFinite(tileX);
+   tileX=cx;tileZ=cz;
+   streamJob=buildRegion(cx,cz);
+   // Direct jumps in testing/re-entry still need immediate solid ground.
+   if(jumped&&!landing){while(!streamJob.next().done){}streamJob=null;return;}
+   if(first||landing)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+    const key=(cx+i)+','+(cz+j);
+    if(!tiles.has(key))activateTile(cx+i,cz+j,key);
+   }
+  }
+  if(streamJob?.next().done)streamJob=null;
+ }
+ function* buildRegion(cx,cz){
   const keepTiles=new Set(),keepFeatures=new Set(),keepSurveys=new Set(),blocked=[];
   const minX=(cx-2)*TILE,maxX=(cx+3)*TILE,minZ=(cz-2)*TILE,maxZ=(cz+3)*TILE;
   // Survey all settlements that could overlap these terrain tiles before
@@ -281,31 +318,39 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   for(let i=Math.ceil((minX-settlementRadius-HOME_X)/SETTLEMENT_SPACING);i<=Math.floor((maxX+settlementRadius-HOME_X)/SETTLEMENT_SPACING);i++){
    for(let j=Math.ceil((minZ-settlementRadius-HOME_Z)/SETTLEMENT_SPACING);j<=Math.floor((maxZ+settlementRadius-HOME_Z)/SETTLEMENT_SPACING);j++){
     const key='settlement:'+i+','+j;keepSurveys.add(key);
-    if(!surveyed.has(key))surveyed.set(key,settlementAt(i,j));
+    if(!surveyed.has(key)){surveyed.set(key,settlementAt(i,j));yield;}
     const survey=surveyed.get(key);
     if(!survey)continue;
     const {site,channel,phase}=survey;
     blocked.push(...site.area);
     if(!site.area.some(o=>o.x+o.r>=minX&&o.x-o.r<=maxX&&o.z+o.r>=minZ&&o.z-o.r<=maxZ))continue;
     keepFeatures.add(key);
-    if(!features.has(key))features.set(key,makeFeature(site,channel,true,phase));
+    if(!features.has(key)){features.set(key,makeFeature(site,channel,true,phase));yield;}
    }
   }
   for(const key of surveyed.keys())if(!keepSurveys.has(key))surveyed.delete(key);
   for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
    const x=cx+i,z=cz+j,key=x+','+z;keepTiles.add(key);
-   if(!tiles.has(key)){tiles.set(key,makeTile(x,z));vertexTileX=NaN;}
+   if(!tiles.has(key)){const warm=warmTiles.has(key);activateTile(x,z,key);if(!warm)yield;}
    if(hash(x,z,65)>=.16)continue;
    keepFeatures.add(key);
    if(!features.has(key)){
     const bounds={x:x*TILE,z:z*TILE};
     const site=findSite((x+.48)*TILE,(z+.5)*TILE,false,blocked,180,bounds);
-    features.set(key,site?makeFeature(site,channelAt(x,z),false,hash(x,z,68)*48):null);
+    features.set(key,site?makeFeature(site,channelAt(x,z),false,hash(x,z,68)*48):null);yield;
    }
   }
-  for(const [key,g] of tiles)if(!keepTiles.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);vertexTileX=NaN;}
+  for(const [key,g] of tiles)if(!keepTiles.has(key)){scene.remove(g);warmTiles.set(key,g);tiles.delete(key);vertexTileX=NaN;}
   for(const [key,f] of features)if(!keepFeatures.has(key)){if(f)discard(f);features.delete(key);}
   obstacles=[...features.values()].filter(Boolean).flatMap(f=>f.solids);
+  // Warm one outer terrain tile per frame, outside the rendered area.
+  // This ring is built during descent, and replenished as the rover moves.
+  const warmKeys=new Set();
+  for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)if(Math.max(Math.abs(i),Math.abs(j))===3){
+   const x=cx+i,z=cz+j,key=x+','+z;warmKeys.add(key);
+   if(!warmTiles.has(key)){warmTiles.set(key,makeTile(x,z));yield;}
+  }
+  for(const [key,g] of warmTiles)if(!warmKeys.has(key)){freeTile(g);warmTiles.delete(key);}
  }
  // Drifting patrols complement the pad launches. Each pass is anchored once
  // in world space so the fleet does not slide or reset as the rover moves.
@@ -368,7 +413,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     const local=(age+f.phase)%59;
     const power=clamp((local-10)/23,0,1),exit=clamp((local-33)/12,0,1),a=power*5;
     f.ufo.visible=local<45;
-    const base=terrainHeight(f.px,f.pz)+26;
+    const base=f.padY+26;
     f.ufo.position.set(f.px+Math.sin(a)*620*power-1350*exit**2,base+420*Math.sin(power*Math.PI*.5)+5900*exit**2,f.pz+(1-Math.cos(a))*490*power+1600*exit);
     if(local>10)f.ufo.lookAt(heli.copy(f.ufo.position).add(new T.Vector3(600*Math.cos(a)-800*exit,170+1100*exit,490*Math.sin(a)+800*exit+1)));
     else f.ufo.rotation.set(0,.35,0);
@@ -407,7 +452,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    craft.position.set(0,2500,0);for(const f of flybys){f.curve=null;f.cycle=-1;f.ship.visible=false;}craft.quaternion.identity();craft.scale.setScalar(.4);
    for(const g of frontAerials){g.visible=false;g.scale.setScalar(.001);}
    for(const a of aerial){a.glow=0;a.g.scale.setScalar(.001);a.lamp.material.color.setHex(0x9bc4f3);}
-   controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream();
+   controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream(true);
   },
   depart(){if(departure<0){departureHeight=craft.position.y-terrainHeight(craft.position.x,craft.position.z);departure=0;}},
   exit(){const offset=camera.position.clone().sub(craft.position);ship.quaternion.copy(craft.quaternion);camera.position.copy(ship.position).add(offset);controls.target.copy(ship.position);},

@@ -25,15 +25,20 @@ for(let i=0;i<front.length;i++){
  assert(g.position.equals(base));
  assert(Math.abs(new T.Vector3().fromBufferAttribute(positions,1).length()-tip.distanceTo(base)/2)<1e-5);
 }
-const clusters=w.scene.children.filter(c=>c.name==='Dome settlement');
-assert.equal(clusters.length,1,'landing region has only the home settlement');
+const kinds=name=>w.scene.children.filter(c=>c.name===name);
+assert.equal(kinds('Lunar terrain tile').length,9,'central floor is ready on entry');
+for(let frame=0;frame<100;frame++)w.update(.025,{pilot:false,cruise:0});
+assert.equal(kinds('Lunar terrain tile').length,25,'visible terrain preloads during descent');
+const clusters=kinds('Dome settlement');
+assert(clusters.length>=2,'nearby settlements preload before touchdown');
 for(const cluster of clusters){
  const domes=cluster.children.filter(c=>c.name==='Domestic dome');
  assert(domes.length>=4,'retain a clustered settlement layout');
  assert(domes.every(d=>d.children[1].children[0].geometry.parameters.radius>=61),'enlarged domes');
  assert(cluster.getObjectByName('Mixing radar').position.y<45,'short radar stand');
 }
-const o=clusters.find(c=>c.userData.mixChannel===1),z=o.position.z,x=o.position.x;
+const home=settlementAt(0,0).site;
+const o=clusters.find(c=>c.position.x===home.x&&c.position.z===home.z),z=o.position.z,x=o.position.x;
 const step=(dt,n,opts)=>{for(let i=0;i<n;i++)w.update(dt,opts);};
 step(.025,335,{pilot:false,cruise:0});w.craft.position.set(x+40,30,z-240);
 step(.05,170,{pilot:false,cruise:100,y:-1});
@@ -62,7 +67,7 @@ step(.025,335,{pilot:false,cruise:0});
 w.craft.position.set(1050,30,1250);
 step(.05,440,{pilot:false,cruise:100,y:-1});
 assert(w.craft.position.z>6900,'free drive reaches multiple outer districts');
-const outer=settlementAt(0,2);
+const outer=settlementAt(0,3);
 assert(w.scene.children.some(c=>c.name==='Dome settlement'&&c.position.x===outer.site.x&&c.position.z===outer.site.z));
 w.craft.position.set(0,30,0);step(.05,1,{pilot:false,cruise:0});
 assert(w.scene.children.some(c=>c.name==='Dome settlement'&&c.position.x===o.position.x&&c.position.z===o.position.z));
@@ -71,8 +76,14 @@ const network=[];
 for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
  const {site,channel}=settlementAt(i,j);
  assert(site.domes.length>=4);
- for(const other of network)assert(Math.hypot(site.x-other.x,site.z-other.z)>2100);
+ for(const other of network){
+  const d=Math.hypot(site.x-other.x,site.z-other.z);
+  assert(d>1200,'settlements still have open space between them');
+  if(d<2400)for(const a of site.area)for(const b of other.area)assert(Math.hypot(a.x-b.x,a.z-b.z)>a.r+b.r+14);
+ }
  network.push({...site,channel});
 }
+assert(Math.hypot(home.x-settlementAt(0,1).site.x,home.z-settlementAt(0,1).site.z)<2800,
+ 'the first outbound settlement is closer than before');
 assert.equal(new Set(network.map(o=>o.channel)).size,3);
 console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, three non-home colours, max-speed stopping, reversing, steering around and ascent passed');

@@ -14,7 +14,7 @@ for(const [index,make] of [skyline,abyss,overdrive,hover].entries()){
  assert.deepEqual(palette,expected);
  const world=make({ship:new T.Group(),camera:new T.PerspectiveCamera(),status:{},controls:{target:new T.Vector3(),update(){}}});
  world.enter();
- for(let frame=0;frame<32;frame++)world.update(.05,{pilot:false,autoCam:true,cruise:0,x:0,y:0});
+ for(let frame=0;frame<90;frame++)world.update(.05,{pilot:false,autoCam:true,cruise:0,x:0,y:0});
  // Inspect the actual scene materials, including prebuilt traffic and props.
  const actual=new Set();
  world.scene.traverse(o=>{
@@ -22,7 +22,7 @@ for(const [index,make] of [skyline,abyss,overdrive,hover].entries()){
   if(!mixColors.includes(c))return;
   if(c===own){
    const pos=o.geometry.attributes.position;
-   if(name==='OVERDRIVE')assert(o.isLineSegments&&o.parent.isMesh&&o.parent.geometry.type==='PlaneGeometry','green is reserved for the lunar grid');
+   if(name==='OVERDRIVE')assert(o.isLineSegments&&o.parent.isMesh&&o.parent.name==='Lunar terrain tile','green is reserved for the lunar grid');
    else if(name==='HOVER'){
     assert(o.isLineSegments&&o.parent.isGroup);
     for(let i=0;i<pos.count;i++)assert([8,190].includes(pos.getY(i)),'yellow is reserved for road guides');
