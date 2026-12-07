@@ -18,6 +18,12 @@ globalThis.document={body:{dataset:{}}};Object.defineProperty(globalThis,'naviga
 const status={},camera=new T.PerspectiveCamera(),w=overdrive({ship:new T.Group(),camera,status,controls:{target:new T.Vector3(),update(){}}});w.enter();
 const clusters=w.scene.children.filter(c=>c.name==='Dome settlement');
 assert.equal(new Set(clusters.map(c=>c.userData.mixChannel)).size,4);
+for(const cluster of clusters){
+ const domes=cluster.children.filter(c=>c.name==='Domestic dome');
+ assert(domes.length>=4,'retain a clustered settlement layout');
+ assert(domes.every(d=>d.children[1].children[0].geometry.parameters.radius>=61),'enlarged domes');
+ assert(cluster.getObjectByName('Mixing radar').position.y<45,'short radar stand');
+}
 const o=clusters.find(c=>c.userData.mixChannel===1),z=o.position.z,x=o.position.x;
 const step=(dt,n,opts)=>{for(let i=0;i<n;i++)w.update(dt,opts);};
 step(.025,335,{pilot:false,cruise:0});w.craft.position.set(x+40,30,z-240);

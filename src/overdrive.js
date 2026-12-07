@@ -12,38 +12,60 @@ function craters(ix,iz){
  return Array.from({length:3},(_,i)=>({x:(ix+.12+.76*hash(ix,iz,i+1))*TILE,z:(iz+.13+.74*hash(ix,iz,i+15))*TILE,r:66+hash(ix,iz,i+29)*114,d:19+hash(ix,iz,i+43)*53}))
   .filter(c=>Math.hypot(c.x,c.z)>245&&first.every(f=>Math.hypot(c.x-f.x,c.z-f.z)>c.r+f.r*.88));
 }
-const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32]];
-const radarFootprint=[0,0,62],padFootprint=[-139,113,49];
-const footprints=station=>station?[radarFootprint,...dwellings.map(([x,z,r])=>[x,z,r+10]),padFootprint]:[radarFootprint];
+const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32]]
+ .map(([x,z,r])=>[x*2.15+90,z*2.15+30,Math.round(r*2.2)]);
+const radarFootprint=[0,0,62],padFootprint=[-139,154,49];
+const radarStandHeight=37;
 const signature=[
  ['0,0',244,670,1,true,6],
  ['-1,0',-390,730,0,true,9],
  ['0,1',630,1280,2,true,21],
  ['-1,1',-620,1390,3,true,20]
 ];
-const circles=(x,z,fp)=>fp.map(([dx,dz,r])=>({x:x+dx,z:z+dz,r}));
 const footprintDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-export function findSite(x,z,station,blocked=[],maxShift=240){
- const near=[...first],fp=footprints(station);
- const extent=maxShift+Math.max(...fp.map(([dx,dz,r])=>Math.max(Math.abs(dx),Math.abs(dz))+r))+260;
+const around=(dx,dz,max)=>{
+ const points=[[dx,dz]];
+ for(let d=30;d<=max;d+=30)for(let i=0;i<16;i++){
+  const a=(i+(d/30%2)*.5)*Math.PI*2/16;
+  points.push([dx+Math.cos(a)*d,dz+Math.sin(a)*d]);
+ }
+ return points;
+};
+// Dome sites are packed individually so the larger buildings can wrap around a
+// crater while keeping each enlarged foundation (and collider) fully clear.
+export function findSite(x,z,station,blocked=[],maxShift=240,bounds=null){
+ const near=[...first],extent=maxShift+1100;
  for(let i=Math.floor((x-extent)/TILE);i<=Math.floor((x+extent)/TILE);i++)
   for(let j=Math.floor((z-extent)/TILE);j<=Math.floor((z+extent)/TILE);j++)near.push(...craters(i,j));
- const dry=(a,b)=>{
-  const area=circles(a,b,fp);
-  if(area.some(o=>Math.hypot(o.x,o.z)<o.r+110))return null;
-  if(area.some(o=>near.some(c=>footprintDistance(o,c)<o.r+1.35*c.r+14)))return null;
-  if(area.some(o=>blocked.some(q=>footprintDistance(o,q)<o.r+q.r+14)))return null;
-  return {x:a,z:b,area};
+ const clear=(o,placed=[])=>{
+  if(bounds&&(o.x-o.r<bounds.x||o.x+o.r>bounds.x+TILE||o.z-o.r<bounds.z||o.z+o.r>bounds.z+TILE))return false;
+  return Math.hypot(o.x,o.z)>=o.r+110
+   &&!near.some(c=>footprintDistance(o,c)<o.r+1.35*c.r+14)
+   &&!blocked.some(q=>footprintDistance(o,q)<o.r+q.r+14)
+   &&!placed.some(q=>footprintDistance(o,q)<o.r+q.r+9);
  };
- const atOrigin=dry(x,z);if(atOrigin)return atOrigin;
- for(let d=30;d<=maxShift;d+=30){
-  for(let i=0;i<16;i++){
-   const a=(i+(d/30%2)*.5)*Math.PI*2/16;
-   const candidate=dry(x+Math.cos(a)*d,z+Math.sin(a)*d);
-   if(candidate)return candidate;
+ const make=(a,b,[dx,dz,r])=>({x:a+dx,z:b+dz,r});
+ const plans=station?dwellings.map(([dx,dz,r])=>({r,spots:around(dx,dz,180)})):[];
+ let best=null,attempts=0;
+ for(const [a,b] of around(x,z,maxShift)){
+  const radar=make(a,b,radarFootprint);
+  if(!clear(radar))continue;
+  if(!station)return {x:a,z:b,area:[radar],domes:[]};
+  const pad=make(a,b,padFootprint);
+  if(!clear(pad,[radar]))continue;
+  const occupied=[radar,pad],domes=[];
+  for(const {r,spots} of plans){
+   for(const [dx,dz] of spots){
+    const footprint=make(a,b,[dx,dz,r+10]);
+    if(clear(footprint,occupied)){domes.push([dx,dz,r]);occupied.push(footprint);break;}
+   }
   }
+  const site={x:a,z:b,area:[radar,...occupied.slice(2),pad],domes};
+  if(site.domes.length===plans.length)return site;
+  if(!best||site.domes.length>best.domes.length)best=site;
+  if(++attempts>=42&&best.domes.length>=5)break;
  }
- return null;
+ return best&&best.domes.length>=4?best:null;
 }
 function landmarkSites(){
  const result=new Map(),fixed=[];
@@ -133,23 +155,30 @@ export function overdrive({ship,camera,controls,status}){
   const color=colors[channel];
   const signalTrim=new T.LineBasicMaterial({color});
   const signalShade=new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.20),side:T.DoubleSide});
-  const mast=outlined(new T.CylinderGeometry(5,11,90,6),metal,signalTrim);mast.position.y=44;group.add(mast);
-  const dish=new T.Group();dish.position.y=89;group.add(dish);
+  const mast=outlined(new T.CylinderGeometry(7,15,radarStandHeight,8),metal,signalTrim);mast.position.y=radarStandHeight*.5;group.add(mast);
+  const dish=new T.Group();dish.position.y=radarStandHeight;group.add(dish);
   const points=[new T.Vector2(0,0),new T.Vector2(10,1),new T.Vector2(23,5),new T.Vector2(39,14),new T.Vector2(52,26)];
   dish.name='Mixing radar';dish.add(outlined(new T.LatheGeometry(points,18),signalShade,signalTrim));
   const feed=new T.Mesh(new T.SphereGeometry(5,8,6),new T.MeshBasicMaterial({color:colors[channel]}));feed.position.y=48;dish.add(feed);
   let ufo=null,px=0,pz=0;
   if(station){
-   // Put each shuttle on its own lit pad, with habitat modules lower than the dish.
-   px=x-139;pz=z+113;
+   // The wide domes and the outboard shuttle pad each have their own surveyed footprint.
+   px=x+padFootprint[0];pz=z+padFootprint[1];
    // Stagger compact rows of low domes, on circular plinths like the reference.
    const trim=new T.MeshBasicMaterial({color});
-   for(const [a,b,r] of dwellings){
-    const g=new T.Group();g.name='Domestic dome';g.position.set(a,terrainHeight(x+a,z+b)-y,b);group.add(g);
-    const base=outlined(new T.CylinderGeometry(r*.99,r,8,16),signalShade,signalTrim);base.position.y=4;g.add(base);
-    const dome=outlined(new T.SphereGeometry(r,16,8,0,Math.PI*2,0,Math.PI/2),signalShade,signalTrim);dome.scale.y=.61;dome.position.y=7;g.add(dome);
-    const rim=new T.Mesh(new T.TorusGeometry(r,1,4,24),trim);rim.rotation.x=-Math.PI/2;rim.position.y=5;g.add(rim);
-    const airlock=outlined(new T.BoxGeometry(13,10,14),metal,signalTrim);airlock.position.set(0,5,-r+1);g.add(airlock);
+   for(const [a,b,r] of site.domes){
+    let low=terrainHeight(x+a,z+b),high=low;
+    for(let i=0;i<24;i++){
+     const angle=i*Math.PI/12;
+     const h=terrainHeight(x+a+Math.cos(angle)*r,z+b+Math.sin(angle)*r);
+     low=Math.min(low,h);high=Math.max(high,h);
+    }
+    const foundation=high-low+11;
+    const g=new T.Group();g.name='Domestic dome';g.position.set(a,high+5-y,b);group.add(g);
+    const base=outlined(new T.CylinderGeometry(r*.99,r,foundation,20),signalShade,signalTrim);base.position.y=-foundation*.5;g.add(base);
+    const dome=outlined(new T.SphereGeometry(r,20,10,0,Math.PI*2,0,Math.PI/2),signalShade,signalTrim);dome.scale.y=.72;g.add(dome);
+    const rim=new T.Mesh(new T.TorusGeometry(r,1.4,4,36),trim);rim.rotation.x=-Math.PI/2;g.add(rim);
+    const airlock=outlined(new T.BoxGeometry(18,14,15),metal,signalTrim);airlock.position.set(0,0,-r+1);g.add(airlock);
    }
    const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:0x7d8470,side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,terrainHeight(px,pz)-y+2,pz-z);group.add(pad);
    const variant=Math.floor(phase)%3;
@@ -175,8 +204,11 @@ export function overdrive({ship,camera,controls,status}){
      features.set(key,makeFeature(signature.site,signature.channel,signature.station,signature.phase));
     }else if(h<.27){
      const station=h<.095;
-     const site=findSite((x+.48)*TILE,(z+.5)*TILE,station,fixed,180);
-     features.set(key,site?makeFeature(site,((x+3*z)%4+4)%4,station,hash(x,z,68)*48):null);
+     const bounds={x:x*TILE,z:z*TILE};
+     const tx=(x+.48)*TILE,tz=(z+.5)*TILE;
+     const site=findSite(tx,tz,station,fixed,180,bounds);
+     const fallback=station&&!site?findSite(tx,tz,false,fixed,180,bounds):null;
+     features.set(key,site||fallback?makeFeature(site??fallback,((x+3*z)%4+4)%4,station&&!!site,hash(x,z,68)*48):null);
     }else features.set(key,null);
 
    }
