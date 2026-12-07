@@ -74,5 +74,5 @@ for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
  for(const other of network)assert(Math.hypot(site.x-other.x,site.z-other.z)>2100);
  network.push({...site,channel});
 }
-assert.equal(new Set(network.map(o=>o.channel)).size,4);
-console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, four colours, max-speed stopping, reversing, steering around and ascent passed');
+assert.equal(new Set(network.map(o=>o.channel)).size,3);
+console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, three non-home colours, max-speed stopping, reversing, steering around and ascent passed');

@@ -1,3 +1,4 @@
+import {mixColors as colors,worldNames as names} from './mixPalette.js';
 import {createVoyage,storedVoyageMinutes,saveVoyageMinutes,MAX_VOYAGE_MINUTES} from './voyage.js';
 import {overdrive} from './overdrive.js';
 import {hover} from './hover.js';
@@ -7,7 +8,7 @@ import {spaceFX} from './spaceFX.js';
 import * as T from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,innerWidth/innerHeight,.1,40000),r=new T.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);r.setPixelRatio(Math.min(devicePixelRatio,1.5));document.body.prepend(r.domElement);camera.position.set(180,125,-300);const controls=new OrbitControls(camera,r.domElement);controls.enableDamping=true;
-const colors=[0xef4141,0x398cff,0x36d66b,0xf2ce38],names=['SKYLINE','ABYSS','OVERDRIVE','HOVER'];
+
 const stars=new Float32Array(10500);for(let i=0;i<stars.length;i+=3){const y=Math.random()*2-1,a=Math.random()*Math.PI*2,k=Math.sqrt(1-y*y);stars[i]=16875*k*Math.cos(a);stars[i+1]=16875*y;stars[i+2]=16875*k*Math.sin(a)}const sg=new T.BufferGeometry();sg.setAttribute('position',new T.BufferAttribute(stars,3));scene.add(new T.Points(sg,new T.PointsMaterial({color:0xc9dcff,size:2.5,sizeAttenuation:false,transparent:true,opacity:.8})));
 const ship=new T.Group();ship.scale.setScalar(.4);scene.add(ship);
 const vertices=[[-40,-10,150],[40,-10,150],[-150,0,-20],[150,0,-20],[-130,0,-105],[130,0,-105],[-60,-40,-95],[60,-40,-95],[-45,-35,80],[45,-35,80],[-55,28,-105],[55,28,-105],[-30,16,145],[30,16,145],[-32,-72,10],[32,-72,10],[-27,-55,65],[27,-55,65],[-38,-55,-45],[38,-55,-45]].map(([x,y,z])=>new T.Vector3(x*.72,-y*.72,z*.72));

@@ -1,12 +1,13 @@
+import {mixColors as colors,surfaceMixChannels} from './mixPalette.js';
 import {getDensity} from './density.js';
 import {roverSweep,roverDetour} from './roverClearance.js';
 import {createLunarLandmark,landmarkOffset} from './lunarLandmark.js';
-import {addAlienHull,alienColors} from './alienHull.js';
+import {addAlienHull} from './alienHull.js';
 import * as T from 'three';
 
 const {clamp,smoothstep}=T.MathUtils;
 const TILE=900, RES=42, CLEARANCE=19, GRAVITY=52;
-const colors=[0xef4141,0x398cff,0x36d66b,0xf2ce38];
+const channels=surfaceMixChannels('OVERDRIVE');
 const hash=(x,z,n)=>{const a=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return a-Math.floor(a);};
 const first=[{x:0,z:560,r:143,d:50},{x:252,z:274,r:103,d:31},{x:-244,z:186,r:89,d:28}];
 function craters(ix,iz){
@@ -22,7 +23,7 @@ const radarStandHeight=37;
 // produce the same settlement, even after its terrain has streamed out.
 const SETTLEMENT_SPACING=3200, HOME_X=244, HOME_Z=670, SITE_SHIFT=450;
 const settlementRadius=SITE_SHIFT+950;
-const channelAt=(x,z)=>((1+x+3*z)%4+4)%4;
+const channelAt=(x,z)=>{const n=channels.length;return channels[((1+x+2*z)%n+n)%n];};
 export function settlementAt(ix,iz){
  const home=ix===0&&iz===0;
  const x=HOME_X+ix*SETTLEMENT_SPACING+(home?0:(hash(ix,iz,66)-.5)*320);
@@ -188,9 +189,9 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     const rim=new T.Mesh(new T.TorusGeometry(r,1.4,4,36),trim);rim.rotation.x=-Math.PI/2;g.add(rim);
     const airlock=outlined(new T.BoxGeometry(18,14,15),metal,signalTrim);airlock.position.set(0,0,-r+1);g.add(airlock);
    }
-   const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:0x7d8470,side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,terrainHeight(px,pz)-y+2,pz-z);group.add(pad);
+   const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.52),side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,terrainHeight(px,pz)-y+2,pz-z);group.add(pad);
    const variant=Math.floor(phase)%3;
-   ufo=addAlienHull(new T.Group(),variant,alienColors[(Math.floor(phase)+channel)%6]);ufo.scale.setScalar(.87);scene.add(ufo);
+   ufo=addAlienHull(new T.Group(),variant,color);ufo.scale.setScalar(.87);scene.add(ufo);
   }
   return {group,dish,feed,ufo,px,pz,channel,phase,x,z,solids:station?area.slice(0,-1):area};
  }
@@ -238,11 +239,12 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  // in world space so the fleet does not slide or reset as the rover moves.
  const traffic=new T.Group();traffic.name='Overdrive UFO traffic';scene.add(traffic);
  const flybys=Array.from({length:6},(_,i)=>{
-  const ship=addAlienHull(new T.Group(),i,alienColors[i]);ship.name='UFO flyby';ship.scale.setScalar(.78+i%3*.12);
+  const channel=channels[i%channels.length];
+  const ship=addAlienHull(new T.Group(),i,colors[channel]);ship.userData.mixChannel=channel;ship.name='UFO flyby';ship.scale.setScalar(.78+i%3*.12);
   ship.visible=false;traffic.add(ship);
   const materials=[...new Set(ship.children.map(m=>m.material))];
   for(const m of materials){m.transparent=true;m.opacity=0;m.depthWrite=false;}
-  return {ship,materials,curve:null,cycle:-1,period:33+i*2,phase:5+i*4,channel:i%4,high:i%3===2};
+  return {ship,materials,curve:null,cycle:-1,period:33+i*2,phase:5+i*4,channel,high:i%3===2};
  });
  const targetPoint=new T.Vector3(),tangent=new T.Vector3();
  function updateFlybys(sources){
@@ -298,7 +300,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     f.ufo.position.set(f.px+Math.sin(a)*620*power-1350*exit**2,base+420*Math.sin(power*Math.PI*.5)+5900*exit**2,f.pz+(1-Math.cos(a))*490*power+1600*exit);
     if(local>10)f.ufo.lookAt(heli.copy(f.ufo.position).add(new T.Vector3(600*Math.cos(a)-800*exit,170+1100*exit,490*Math.sin(a)+800*exit+1)));
     else f.ufo.rotation.set(0,.35,0);
-    if(local>10&&f.ufo.visible&&f.ufo.position.distanceToSquared(craft.position)<2150**2)sources.push({p:f.ufo.position.clone(),c:colors[(f.channel+1)%4],name:'ALIEN CRAFT'});
+    if(local>10&&f.ufo.visible&&f.ufo.position.distanceToSquared(craft.position)<2150**2)sources.push({p:f.ufo.position.clone(),c:colors[f.channel],name:'ALIEN CRAFT'});
    }
   }
   updateFlybys(sources);
