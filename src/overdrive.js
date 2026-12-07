@@ -1,3 +1,4 @@
+import {followCamera} from './cameraFollow.js';
 import {mixColors as colors,surfaceMixChannels} from './mixPalette.js';
 import {getDensity} from './density.js';
 import {roverSweep,roverDetour} from './roverClearance.js';
@@ -456,7 +457,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   },
   depart(){if(departure<0){departureHeight=craft.position.y-terrainHeight(craft.position.x,craft.position.z);departure=0;}},
   exit(){const offset=camera.position.clone().sub(craft.position);ship.quaternion.copy(craft.quaternion);camera.position.copy(ship.position).add(offset);controls.target.copy(ship.position);},
-  update(dt,{pilot=true,autoCam=true,cruise=35,x=0,y=0}={}){
+  update(dt,{pilot=true,autoCam=true,cameraReturning=false,cruise=35,x=0,y=0}={}){
    if(dt<=0)return false;
    age+=dt;if(departure>=0)departure+=dt;
    const ready=age>=8,groundedTravel=ready&&departure<0;
@@ -518,7 +519,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    transmit(dt,ready&&ext>.8);
    sky.position.copy(craft.position);
    camera.position.add(pt.copy(craft.position).sub(prev));controls.target.copy(craft.position);
-   if(autoCam||!ready||departure>=0){camera.position.lerp(pt.set(-Math.sin(yaw)*257,111,-Math.cos(yaw)*257).add(craft.position),1-Math.exp(-dt*2.7));camera.up.set(0,1,0);}
+   if(autoCam||!ready||departure>=0){followCamera(camera,craft.position,pt.set(-Math.sin(yaw)*257,111,-Math.cos(yaw)*257),dt,2.7,cameraReturning);camera.up.set(0,1,0);}
    controls.update();positionHorizon();
    document.body.dataset.skyBoost=String(departure>=0?smoothstep(departure,4,10):0);
    status.textContent='OVERDRIVE / '+(departure>=0?'ASCENT':!ready?'LANDING':!vertical?.grounded?'LOW GRAVITY HOP':pilot&&manualTime===0?'LUNAR CRUISE':'FREE DRIVE')+(wave.visible&&packet?' / '+packet.name+' SIGNAL':'');
