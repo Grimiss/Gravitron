@@ -1,0 +1,42 @@
+import * as T from 'three';
+import assert from 'node:assert/strict';
+import {findSite,overdrive} from '../src/overdrive.js';
+import {roverSweep,roverDetour} from '../src/roverClearance.js';
+assert.equal(findSite(0,560,false,[],0),null);
+assert.equal(findSite(0,740,false,[],0),null);
+for(const home of [[0,560,false],[244,670,true],[-390,730,true],[630,1280,true],[-620,1390,true]]){
+ const site=findSite(...home,[],540);assert(site);
+ for(const o of site.area)assert(Math.hypot(o.x,o.z-560)>o.r+143*1.35+14);
+}
+const block=[{x:0,z:100,r:45}];
+assert(Math.abs(roverSweep(0,0,0,200,block)-.09)<.00001);
+assert(Math.abs(roverSweep(0,200,0,-200,block)-.09)<.00001);
+assert.equal(roverSweep(100,0,0,200,block),1);
+assert.equal(roverSweep(0,17,0,-200,block),1);
+assert(roverDetour(0,-180,0,250,block));assert.equal(roverDetour(300,0,0,200,block),null);
+globalThis.document={body:{dataset:{}}};Object.defineProperty(globalThis,'navigator',{value:{getGamepads:()=>[]}});
+const status={},camera=new T.PerspectiveCamera(),w=overdrive({ship:new T.Group(),camera,status,controls:{target:new T.Vector3(),update(){}}});w.enter();
+const clusters=w.scene.children.filter(c=>c.name==='Dome settlement');
+assert.equal(new Set(clusters.map(c=>c.userData.mixChannel)).size,4);
+const o=clusters.find(c=>c.userData.mixChannel===1),z=o.position.z,x=o.position.x;
+const step=(dt,n,opts)=>{for(let i=0;i<n;i++)w.update(dt,opts);};
+step(.025,335,{pilot:false,cruise:0});w.craft.position.set(x+40,30,z-240);
+step(.05,170,{pilot:false,cruise:100,y:-1});
+assert(Math.hypot(w.craft.position.x-x,w.craft.position.z-z)>=99&&Math.hypot(w.craft.position.x-x,w.craft.position.z-z)<100, 'rover stops at radar footprint at max throttle');
+step(.025,110,{pilot:false,cruise:0,y:1});assert(w.craft.position.z<z-154, 'rover can reverse away');
+w.enter();step(.025,335,{pilot:false,cruise:0});
+const domes=o.children.filter(c=>c.name==='Domestic dome');
+const edge=domes.reduce((a,b)=>a.position.x<b.position.x?a:b);
+w.craft.position.set(x+edge.position.x,30,z+Math.min(...domes.map(d=>d.position.z))-200);
+step(.05,170,{pilot:false,cruise:100,y:-1});
+const domeClear=Math.min(...domes.map(d=>Math.hypot(w.craft.position.x-x-d.position.x,w.craft.position.z-z-d.position.z)-d.children[1].children[0].geometry.parameters.radius-47));
+assert(domeClear>=0&&domeClear<1,'rover stops at a dome footprint');
+w.enter();step(.025,335,{pilot:true,cruise:0});w.craft.position.set(x,30,z-260);
+let min=Infinity;
+for(let i=0;i<440;i++){
+ step(.025,1,{pilot:true,cruise:65});
+ min=Math.min(min,Math.hypot(w.craft.position.x-x,w.craft.position.z-z));
+}
+assert(min>=98.8);assert(w.craft.position.z>z+140||Math.abs(w.craft.position.x-x)>190, 'autopilot travels around radar');
+w.depart();let i=0;while(!w.update(.025,{cruise:35})&&i++<500);assert(i<500);w.exit();
+console.log({clusters:clusters.length,closestAutoPass:min.toFixed(1),finalX:w.craft.position.x.toFixed(1),finalZ:w.craft.position.z.toFixed(1)},'crater bowl/rim, four colours, max-speed stopping, reversing, steering around and ascent passed');

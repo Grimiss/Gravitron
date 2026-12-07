@@ -1,3 +1,4 @@
+import {roverSweep,roverDetour} from './roverClearance.js';
 import {createLunarLandmark,landmarkOffset} from './lunarLandmark.js';
 import {addAlienHull,alienColors} from './alienHull.js';
 import * as T from 'three';
@@ -10,6 +11,47 @@ const first=[{x:0,z:560,r:143,d:50},{x:252,z:274,r:103,d:31},{x:-244,z:186,r:89,
 function craters(ix,iz){
  return Array.from({length:3},(_,i)=>({x:(ix+.12+.76*hash(ix,iz,i+1))*TILE,z:(iz+.13+.74*hash(ix,iz,i+15))*TILE,r:66+hash(ix,iz,i+29)*114,d:19+hash(ix,iz,i+43)*53}))
   .filter(c=>Math.hypot(c.x,c.z)>245&&first.every(f=>Math.hypot(c.x-f.x,c.z-f.z)>c.r+f.r*.88));
+}
+const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32]];
+const radarFootprint=[0,0,62],padFootprint=[-139,113,49];
+const footprints=station=>station?[radarFootprint,...dwellings.map(([x,z,r])=>[x,z,r+10]),padFootprint]:[radarFootprint];
+const signature=[
+ ['0,0',244,670,1,true,6],
+ ['-1,0',-390,730,0,true,9],
+ ['0,1',630,1280,2,true,21],
+ ['-1,1',-620,1390,3,true,20]
+];
+const circles=(x,z,fp)=>fp.map(([dx,dz,r])=>({x:x+dx,z:z+dz,r}));
+const footprintDistance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+export function findSite(x,z,station,blocked=[],maxShift=240){
+ const near=[...first],fp=footprints(station);
+ const extent=maxShift+Math.max(...fp.map(([dx,dz,r])=>Math.max(Math.abs(dx),Math.abs(dz))+r))+260;
+ for(let i=Math.floor((x-extent)/TILE);i<=Math.floor((x+extent)/TILE);i++)
+  for(let j=Math.floor((z-extent)/TILE);j<=Math.floor((z+extent)/TILE);j++)near.push(...craters(i,j));
+ const dry=(a,b)=>{
+  const area=circles(a,b,fp);
+  if(area.some(o=>Math.hypot(o.x,o.z)<o.r+110))return null;
+  if(area.some(o=>near.some(c=>footprintDistance(o,c)<o.r+1.35*c.r+14)))return null;
+  if(area.some(o=>blocked.some(q=>footprintDistance(o,q)<o.r+q.r+14)))return null;
+  return {x:a,z:b,area};
+ };
+ const atOrigin=dry(x,z);if(atOrigin)return atOrigin;
+ for(let d=30;d<=maxShift;d+=30){
+  for(let i=0;i<16;i++){
+   const a=(i+(d/30%2)*.5)*Math.PI*2/16;
+   const candidate=dry(x+Math.cos(a)*d,z+Math.sin(a)*d);
+   if(candidate)return candidate;
+  }
+ }
+ return null;
+}
+function landmarkSites(){
+ const result=new Map(),fixed=[];
+ for(const [key,x,z,channel,station,phase] of signature){
+  const site=findSite(x,z,station,fixed,540);
+  if(site){result.set(key,{site,channel,station,phase});fixed.push(...site.area);}
+ }
+ return {result,fixed};
 }
 function bowl(c,x,z){
  const q=((x-c.x)**2+(z-c.z)**2)/c.r**2;
@@ -70,6 +112,7 @@ export function overdrive({ship,camera,controls,status}){
  }
  const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map();
+ const {result:landmarks,fixed}=landmarkSites();let obstacles=[];
  let tileX=NaN,tileZ=NaN;
  function makeTile(ix,iz){
   const near=[...first];
@@ -83,7 +126,8 @@ export function overdrive({ship,camera,controls,status}){
   const ground=new T.Mesh(g,surfaceMat);const wire=new T.LineSegments(new T.WireframeGeometry(g),gridMat);wire.position.y=.35;ground.add(wire);scene.add(ground);
   return ground;
  }
- function makeFeature(x,z,channel,station,phase){
+ function makeFeature(site,channel,station,phase){
+  const {x,z,area}=site;
   const group=new T.Group(),y=terrainHeight(x,z);group.position.set(x,y,z);scene.add(group);
   group.name=station?'Dome settlement':'Radar outpost';group.userData.mixChannel=channel;
   const color=colors[channel];
@@ -99,7 +143,6 @@ export function overdrive({ship,camera,controls,status}){
    // Put each shuttle on its own lit pad, with habitat modules lower than the dish.
    px=x-139;pz=z+113;
    // Stagger compact rows of low domes, on circular plinths like the reference.
-   const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32]];
    const trim=new T.MeshBasicMaterial({color});
    for(const [a,b,r] of dwellings){
     const g=new T.Group();g.name='Domestic dome';g.position.set(a,terrainHeight(x+a,z+b)-y,b);group.add(g);
@@ -112,7 +155,7 @@ export function overdrive({ship,camera,controls,status}){
    const variant=Math.floor(phase)%3;
    ufo=addAlienHull(new T.Group(),variant,alienColors[(Math.floor(phase)+channel)%6]);ufo.scale.setScalar(.87);scene.add(ufo);
   }
-  return {group,dish,feed,ufo,px,pz,channel,phase,x,z};
+  return {group,dish,feed,ufo,px,pz,channel,phase,x,z,solids:station?area.slice(0,-1):area};
  }
  function discard(f){
   scene.remove(f.group);if(f.ufo)scene.remove(f.ufo);
@@ -127,22 +170,24 @@ export function overdrive({ship,camera,controls,status}){
    if(!tiles.has(key))tiles.set(key,makeTile(x,z));
    if(!features.has(key)){
     const h=hash(x,z,65);
-    const signature={
-     '0,0':[244,670,1,true,6],
-     '-1,0':[-390,730,0,true,9],
-     '0,1':[630,1280,2,true,21],
-     '-1,1':[-620,1390,3,true,20]
-    }[key];
-    features.set(key,signature?makeFeature(...signature):h<.27?makeFeature((x+.48)*TILE,(z+.5)*TILE,((x+3*z)%4+4)%4,h<.095,hash(x,z,68)*48):null);
+    const signature=landmarks.get(key);
+    if(signature){
+     features.set(key,makeFeature(signature.site,signature.channel,signature.station,signature.phase));
+    }else if(h<.27){
+     const station=h<.095;
+     const site=findSite((x+.48)*TILE,(z+.5)*TILE,station,fixed,180);
+     features.set(key,site?makeFeature(site,((x+3*z)%4+4)%4,station,hash(x,z,68)*48):null);
+    }else features.set(key,null);
 
    }
   }
   for(const [key,g] of tiles)if(!keep.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);const f=features.get(key);if(f)discard(f);features.delete(key);}
+  obstacles=[...features.values()].filter(Boolean).flatMap(f=>f.solids);
  }
  const waveGeo=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(48*3),3));
  const wave=new T.Line(waveGeo,new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.91}));wave.frustumCulled=false;wave.visible=false;scene.add(wave);
  let age=0,departure=-1,yaw=0,speed=0,signalWait=1.5,packet=null,vertical=null,bank=0,pitch=0;
- let manualTime=0;
+ let manualTime=0,avoidSide=0;
  const forward=new T.Vector3(),side=new T.Vector3(),prev=new T.Vector3(),unit=new T.Vector3(0,1,0),pt=new T.Vector3(),heli=new T.Vector3();
  const rot=new T.Quaternion(),euler=new T.Euler(0,0,0,'YXZ');
  function transmit(dt,ready){
@@ -190,7 +235,7 @@ export function overdrive({ship,camera,controls,status}){
  return {
   scene,craft,
   enter(){
-   age=0;departure=-1;yaw=0;speed=0;bank=0;pitch=0;packet=null;wave.visible=false;signalWait=1.5;vertical=null;manualTime=0;
+   age=0;departure=-1;yaw=0;speed=0;bank=0;pitch=0;packet=null;wave.visible=false;signalWait=1.5;vertical=null;manualTime=0;avoidSide=0;
    craft.position.set(0,2500,0);craft.quaternion.identity();craft.scale.setScalar(.4);
    for(const a of aerial){a.glow=0;a.g.scale.setScalar(.001);a.lamp.material.color.setHex(0x9bc4f3);}
    controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream();
@@ -207,14 +252,25 @@ export function overdrive({ship,camera,controls,status}){
    craft.scale.set(.4*(1-.48*fold),.4*(1-.4*fold),.4*(1-.37*fold));
    prev.copy(craft.position);
    if(groundedTravel){
-    if(Math.abs(stick)>.08)manualTime=4;else manualTime=Math.max(0,manualTime-dt);
-    const drift=pilot&&manualTime===0?.34*Math.sin((age-9)*.082)+.21*Math.sin((age-9)*.21):0;
-    const steering=Math.abs(stick)>.08?stick:drift;
+    if(Math.abs(stick)>.08||Math.abs(throttle)>.12){manualTime=4;avoidSide=0;}else manualTime=Math.max(0,manualTime-dt);
+    const auto=pilot&&manualTime===0;
+    const drift=auto?.34*Math.sin((age-9)*.082)+.21*Math.sin((age-9)*.21):0;
+    let steering=Math.abs(stick)>.08?stick:drift;
     let goal=cruise*3.1;if(throttle>.1)goal+=(310-goal)*throttle;if(throttle<-.1)goal+=(45+goal)*throttle;
+    const x0=craft.position.x,z0=craft.position.z;
+    if(auto&&goal>0){
+     const horizon=Math.max(180,speed*1.65);
+     const turn=roverDetour(x0,z0,yaw,horizon,obstacles,avoidSide);
+     if(turn){avoidSide=Math.sign(turn.angle);steering=clamp(-turn.angle*2.7,-1,1);goal=Math.min(goal,Math.max(28,turn.ahead*horizon*.56));}
+     else avoidSide=0;
+    }
     speed+=(goal-speed)*(1-Math.exp(-dt*1.85));
     yaw-=dt*steering*(.63+.59*Math.min(1,Math.abs(speed)/130))*(speed< -8?-1:1);
     forward.set(Math.sin(yaw),0,Math.cos(yaw));
-    craft.position.addScaledVector(forward,dt*speed);
+    const dx=forward.x*speed*dt,dz=forward.z*speed*dt;
+    const safe=roverSweep(x0,z0,dx,dz,obstacles);
+    if(safe<1){craft.position.x=x0+dx*Math.max(0,safe-.012);craft.position.z=z0+dz*Math.max(0,safe-.012);speed=0;}
+    else craft.position.addScaledVector(forward,dt*speed);
     const floor=terrainHeight(craft.position.x,craft.position.z)+CLEARANCE;
     vertical=roverVertical(vertical??{y:floor,floor,vy:0,grounded:true},floor,dt);
     craft.position.y=vertical.y;
