@@ -91,6 +91,16 @@ export function terrainHeight(x,z,near){
  for(const c of near)y+=bowl(c,x,z);
  return y;
 }
+// Match THREE.PlaneGeometry's triangle split, not the analytic height
+// between its vertices: the wireframe is drawn over these same triangles.
+export function roverSurfaceHeight(x,z,read=terrainHeight){
+ const step=TILE/RES,ix=Math.floor(x/step),iz=Math.floor(z/step);
+ const u=x/step-ix,v=z/step-iz,a=read(ix*step,iz*step),b=read(ix*step,(iz+1)*step),
+  d=read((ix+1)*step,iz*step);
+ return u+v<=1?a+u*(d-a)+v*(b-a):
+  b*(1-u)+d*(1-v)+read((ix+1)*step,(iz+1)*step)*(u+v-1);
+}
+
 export function roverVertical(state,ground,dt){
  const rise=(ground-state.floor)/dt;
  let {y,vy,grounded}=state;
@@ -120,12 +130,31 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const craft=ship.clone(true);scene.add(craft);
  // Hide the orbit hardware; the rover has its own rear pair and half-length front pair.
  for(const o of craft.children)if(o.userData.orbitWing||o.userData.antenna||(o.isLine&&o.geometry.attributes.position.count===2))o.visible=false;
+ // Sample the actual underside/nose mesh in craft-local coordinates.
+ const hullSamples=[],seenHull=new Set(),sample=new T.Vector3(),localMat=new T.Matrix4();
+ craft.updateMatrixWorld(true);
+ const inverse=craft.matrixWorld.clone().invert();
+ function hullPoint(v){
+  const key=v.toArray().map(n=>n.toFixed(2)).join(',');
+  if(!seenHull.has(key)){seenHull.add(key);hullSamples.push(v.clone());}
+ }
+ const triangle=[new T.Vector3(),new T.Vector3(),new T.Vector3()];
+ craft.traverseVisible(o=>{
+  if(!o.isMesh)return;
+  localMat.multiplyMatrices(inverse,o.matrixWorld);
+  const pos=o.geometry.attributes.position,index=o.geometry.index;
+  for(let i=0;i<(index?.count??pos.count)-2;i+=3){
+   triangle.forEach((v,j)=>hullPoint(v.fromBufferAttribute(pos,index?index.getX(i+j):i+j).applyMatrix4(localMat)));
+   for(let j=0;j<3;j++)hullPoint(sample.copy(triangle[j]).lerp(triangle[(j+1)%3],.5));
+   hullPoint(sample.copy(triangle[0]).add(triangle[1]).add(triangle[2]).multiplyScalar(1/3));
+  }
+ });
  const metal=new T.MeshBasicMaterial({color:0x242b3b}),rimMat=new T.LineBasicMaterial({color:0x8c9cae});
  function outlined(g,mat,lineMat=rimMat){const group=new T.Group();group.add(new T.Mesh(g,mat),new T.LineSegments(new T.EdgesGeometry(g),lineMat));return group;}
  const wheelGeo=new T.CylinderGeometry(43,43,38,18);wheelGeo.rotateZ(Math.PI/2);
  const tire=new T.MeshBasicMaterial({color:0x161b23}),wheels=[];
  for(const x of [-1,1])for(const z of [-1,1]){
-  const pivot=new T.Group(),wheel=outlined(wheelGeo,tire,new T.LineBasicMaterial({color:0x9ab8a3}));pivot.position.set(x*105,-33,z*65);pivot.add(wheel);for(let i=0;i<18;i++){const a=i*Math.PI*2/18,tread=outlined(new T.BoxGeometry(40,5,10),tire);tread.position.set(0,43*Math.cos(a),43*Math.sin(a));tread.rotation.x=a;wheel.add(tread)}const arm=outlined(new T.BoxGeometry(1,8,10),metal);craft.add(arm);craft.add(pivot);wheels.push({pivot,wheel,z,x,arm});
+  const pivot=new T.Group();pivot.name='Rover wheel';const wheel=outlined(wheelGeo,tire,new T.LineBasicMaterial({color:0x9ab8a3}));pivot.position.set(x*105,-33,z*65);pivot.add(wheel);for(let i=0;i<18;i++){const a=i*Math.PI*2/18,tread=outlined(new T.BoxGeometry(40,5,10),tire);tread.position.set(0,43*Math.cos(a),43*Math.sin(a));tread.rotation.x=a;wheel.add(tread)}const arm=outlined(new T.BoxGeometry(1,8,10),metal);craft.add(arm);craft.add(pivot);wheels.push({pivot,wheel,z,x,arm});
  }
  const aerial=[];
  for(const side of [-1,1]){
@@ -143,6 +172,49 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  });
  const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map(),surveyed=new Map();
+ let vertexTileX=NaN,vertexTileZ=NaN,vertexData=null;
+ function terrainVertex(x,z){
+  const gx=Math.round(x/TILE*RES),gz=Math.round(z/TILE*RES);
+  const ix=Math.floor(gx/RES),iz=Math.floor(gz/RES);
+  if(ix!==vertexTileX||iz!==vertexTileZ){
+   vertexTileX=ix;vertexTileZ=iz;vertexData=tiles.get(ix+','+iz)?.geometry.attributes.position;
+  }
+  return vertexData?vertexData.getY((gz-iz*RES)*(RES+1)+gx-ix*RES):terrainHeight(x,z);
+ }
+ const groundAt=(x,z)=>roverSurfaceHeight(x,z,terrainVertex);
+ const point=new T.Vector3(),upright=new T.Vector3(),invBody=new T.Quaternion(),wheelTurn=new T.Quaternion(),Y=new T.Vector3(0,1,0);
+ const wheelSamples=[];
+ for(const x of [-20,-10,0,10,20])for(let i=0;i<36;i++){
+  const a=i*Math.PI/18;wheelSamples.push(new T.Vector3(x,46.5*Math.cos(a),46.5*Math.sin(a)));
+ }
+ function chassisClearance(fold){
+  function support(p){return groundAt(craft.position.x+p.x,craft.position.z+p.z)-p.y;}
+  function toCraft(v){return v.multiply(craft.scale).applyQuaternion(craft.quaternion);}
+  let floor=groundAt(craft.position.x,craft.position.z)+3;
+  for(const p of hullSamples)floor=Math.max(floor,support(toCraft(point.copy(p)))+1);
+  upright.copy(Y).applyQuaternion(invBody.copy(craft.quaternion).invert()).divide(craft.scale);
+  const compression=2.3*fold,droop=3.0*fold;
+  for(const w of wheels){
+   let wheelFloor=-Infinity;
+   wheelTurn.setFromAxisAngle(Y,w.pivot.rotation.y);
+   for(const p of wheelSamples){
+    toCraft(point.copy(p).multiplyScalar(fold).applyQuaternion(wheelTurn).add(w.pivot.position));
+    wheelFloor=Math.max(wheelFloor,support(point)+1.2);
+   }
+   w.floor=wheelFloor;
+   floor=Math.max(floor,wheelFloor-compression);
+  }
+  return {floor,compression,droop};
+ }
+ function settleWheels({compression,droop}){
+  for(const {pivot,arm,floor,x} of wheels){
+   const travel=clamp(floor-craft.position.y,-droop,compression);
+   pivot.position.addScaledVector(upright,travel);
+   arm.position.addScaledVector(upright,travel*.5);
+   arm.rotation.z=Math.atan2(travel*upright.y,x*67);
+   if(x<0)arm.rotation.z+=Math.PI;
+  }
+ }
  let obstacles=[];
  let tileX=NaN,tileZ=NaN;
  function makeTile(ix,iz){
@@ -222,7 +294,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   for(const key of surveyed.keys())if(!keepSurveys.has(key))surveyed.delete(key);
   for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){
    const x=cx+i,z=cz+j,key=x+','+z;keepTiles.add(key);
-   if(!tiles.has(key))tiles.set(key,makeTile(x,z));
+   if(!tiles.has(key)){tiles.set(key,makeTile(x,z));vertexTileX=NaN;}
    if(hash(x,z,65)>=.16)continue;
    keepFeatures.add(key);
    if(!features.has(key)){
@@ -231,7 +303,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     features.set(key,site?makeFeature(site,channelAt(x,z),false,hash(x,z,68)*48):null);
    }
   }
-  for(const [key,g] of tiles)if(!keepTiles.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);}
+  for(const [key,g] of tiles)if(!keepTiles.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);vertexTileX=NaN;}
   for(const [key,f] of features)if(!keepFeatures.has(key)){if(f)discard(f);features.delete(key);}
   obstacles=[...features.values()].filter(Boolean).flatMap(f=>f.solids);
  }
@@ -281,7 +353,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  }
  const waveGeo=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(48*3),3));
  const wave=new T.Line(waveGeo,new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.91}));wave.frustumCulled=false;wave.visible=false;scene.add(wave);
- let age=0,departure=-1,yaw=0,speed=0,signalWait=1.5,packet=null,vertical=null,bank=0,pitch=0;
+ let age=0,departure=-1,departureHeight=CLEARANCE,yaw=0,speed=0,signalWait=1.5,packet=null,vertical=null,bank=0,pitch=0;
  let manualTime=0,avoidSide=0;
  const forward=new T.Vector3(),side=new T.Vector3(),prev=new T.Vector3(),unit=new T.Vector3(0,1,0),pt=new T.Vector3(),heli=new T.Vector3();
  const rot=new T.Quaternion(),euler=new T.Euler(0,0,0,'YXZ');
@@ -337,7 +409,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    for(const a of aerial){a.glow=0;a.g.scale.setScalar(.001);a.lamp.material.color.setHex(0x9bc4f3);}
    controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream();
   },
-  depart(){if(departure<0)departure=0;},
+  depart(){if(departure<0){departureHeight=craft.position.y-terrainHeight(craft.position.x,craft.position.z);departure=0;}},
   exit(){const offset=camera.position.clone().sub(craft.position);ship.quaternion.copy(craft.quaternion);camera.position.copy(ship.position).add(offset);controls.target.copy(ship.position);},
   update(dt,{pilot=true,autoCam=true,cruise=35,x=0,y=0}={}){
    if(dt<=0)return false;
@@ -368,16 +440,18 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     const safe=roverSweep(x0,z0,dx,dz,obstacles);
     if(safe<1){craft.position.x=x0+dx*Math.max(0,safe-.012);craft.position.z=z0+dz*Math.max(0,safe-.012);speed=0;}
     else craft.position.addScaledVector(forward,dt*speed);
-    const floor=terrainHeight(craft.position.x,craft.position.z)+CLEARANCE;
-    vertical=roverVertical(vertical??{y:floor,floor,vy:0,grounded:true},floor,dt);
-    craft.position.y=vertical.y;
-    const slope=terrainHeight(craft.position.x+forward.x*34,craft.position.z+forward.z*34)-terrainHeight(craft.position.x-forward.x*34,craft.position.z-forward.z*34);
-    pitch+=(clamp(vertical.grounded?-slope/68:-vertical.vy*.005,-.42,.42)-pitch)*(1-Math.exp(-dt*5));
-    bank+=((-steering*Math.min(.2,Math.abs(speed)*.0015))-bank)*(1-Math.exp(-dt*3));
+    const X=craft.position.x,Z=craft.position.z;
+    // Fit pitch and roll to the terrain under the four wheel stations.
+    const fx=forward.x*18,fz=forward.z*18,rx=forward.z*22,rz=-forward.x*22;
+    const lf=groundAt(X+fx-rx,Z+fz-rz),rf=groundAt(X+fx+rx,Z+fz+rz),
+     lr=groundAt(X-fx-rx,Z-fz-rz),rr=groundAt(X-fx+rx,Z-fz+rz);
+    const slope=-(lf+rf-lr-rr)/72,lean=(rf+rr-lf-lr)/88;
+    pitch+=(clamp(vertical&&!vertical.grounded?-vertical.vy*.005:slope,-.42,.42)-pitch)*(1-Math.exp(-dt*7));
+    bank+=(clamp((vertical&&!vertical.grounded?0:lean)-steering*Math.min(.12,Math.abs(speed)*.001),-.34,.34)-bank)*(1-Math.exp(-dt*5));
     for(const {wheel,pivot,z} of wheels){wheel.rotation.x+=dt*speed*.09;pivot.rotation.y=z>0?-.3*steering:0;}
    }else{
     speed=0;
-    const floor=terrainHeight(craft.position.x,craft.position.z)+CLEARANCE;
+    const floor=terrainHeight(craft.position.x,craft.position.z)+(departure>=0?departureHeight:CLEARANCE);
     craft.position.y=floor+2470*(1-smoothstep(age,0,8))+(departure>=0?6550*smoothstep(departure,0,11):0);
     pitch*=Math.exp(-dt*2);bank*=Math.exp(-dt*2);
    }
@@ -386,7 +460,17 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    for(const g of frontAerials){g.visible=ext>.005;g.scale.setScalar(Math.max(.001,ext));}
    for(const a of aerial){a.g.scale.setScalar(Math.max(.001,ext));if(a.glow<age)a.lamp.material.color.setHex(0x9bc4f3);}
    for(const {pivot,x,z,arm} of wheels){pivot.scale.setScalar(Math.max(.001,fold));pivot.position.set(x*(42+63*fold),-10-23*fold,z*65);arm.position.set(x*(35+35*fold),-10-23*fold,z*65);arm.scale.set(Math.max(.001,70*fold),Math.max(.001,fold),Math.max(.001,fold));}
-   stream();transmit(dt,ready&&ext>.8);
+   stream();
+   if(fold>.98){
+    const support=chassisClearance(fold),floor=support.floor;
+    if(groundedTravel){
+     vertical=roverVertical(vertical??{y:Math.max(craft.position.y,floor),floor,vy:0,grounded:true},floor,dt);
+     craft.position.y=vertical.y;
+    }else if(departure>=0)craft.position.y=Math.max(floor,craft.position.y);
+    else craft.position.y=Math.max(floor,groundAt(craft.position.x,craft.position.z)+CLEARANCE)+2470*(1-smoothstep(age,0,8));
+    settleWheels(support);
+   }else for(const {arm} of wheels)arm.rotation.z=0;
+   transmit(dt,ready&&ext>.8);
    sky.position.copy(craft.position);
    camera.position.add(pt.copy(craft.position).sub(prev));controls.target.copy(craft.position);
    if(autoCam||!ready||departure>=0){camera.position.lerp(pt.set(-Math.sin(yaw)*257,111,-Math.cos(yaw)*257).add(craft.position),1-Math.exp(-dt*2.7));camera.up.set(0,1,0);}
