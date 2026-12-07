@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 const {clamp,smoothstep}=T.MathUtils;
-const TILE=900, RES=42, CLEARANCE=25, GRAVITY=52;
+const TILE=900, RES=42, CLEARANCE=19, GRAVITY=52;
 const colors=[0xef4141,0x398cff,0x36d66b,0xf2ce38];
 const hash=(x,z,n)=>{const a=Math.sin(x*127.1+z*311.7+n*74.7)*43758.5453;return a-Math.floor(a);};
 const first=[{x:0,z:560,r:143,d:50},{x:252,z:274,r:103,d:31},{x:-244,z:186,r:89,d:28}];
@@ -41,7 +41,7 @@ export function roverVertical(state,ground,dt){
 }
 
 export function overdrive({ship,camera,controls,status}){
- const scene=new T.Scene();scene.background=new T.Color(0x030409);scene.fog=new T.FogExp2(0x151720,.00021);
+ const scene=new T.Scene();scene.background=new T.Color(0x030409);scene.fog=new T.FogExp2(0x07160c,.00021);
  scene.add(new T.HemisphereLight(0xc8d7f0,0x716478,2.1));
  const sunlight=new T.DirectionalLight(0xf6e9d7,2.2);sunlight.position.set(-5,3,-4);scene.add(sunlight);
  const stars=new Float32Array(1800*3);
@@ -53,10 +53,10 @@ export function overdrive({ship,camera,controls,status}){
  for(const o of craft.children)if(o.userData.orbitWing||o.userData.antenna||(o.isLine&&o.geometry.attributes.position.count===2))o.visible=false;
  const metal=new T.MeshBasicMaterial({color:0x242b3b}),rimMat=new T.LineBasicMaterial({color:0x8c9cae});
  function outlined(g,mat,lineMat=rimMat){const group=new T.Group();group.add(new T.Mesh(g,mat),new T.LineSegments(new T.EdgesGeometry(g),lineMat));return group;}
- const wheelGeo=new T.CylinderGeometry(23,23,17,14);wheelGeo.rotateZ(Math.PI/2);
+ const wheelGeo=new T.CylinderGeometry(43,43,38,18);wheelGeo.rotateZ(Math.PI/2);
  const tire=new T.MeshBasicMaterial({color:0x161b23}),wheels=[];
  for(const x of [-1,1])for(const z of [-1,1]){
-  const pivot=new T.Group(),wheel=outlined(wheelGeo,tire);pivot.position.set(x*59,-26,z*53);pivot.add(wheel);craft.add(pivot);wheels.push({pivot,wheel,z});
+  const pivot=new T.Group(),wheel=outlined(wheelGeo,tire,new T.LineBasicMaterial({color:0x9ab8a3}));pivot.position.set(x*105,-33,z*65);pivot.add(wheel);for(let i=0;i<18;i++){const a=i*Math.PI*2/18,tread=outlined(new T.BoxGeometry(40,5,10),tire);tread.position.set(0,43*Math.cos(a),43*Math.sin(a));tread.rotation.x=a;wheel.add(tread)}const arm=outlined(new T.BoxGeometry(1,8,10),metal);craft.add(arm);craft.add(pivot);wheels.push({pivot,wheel,z,x,arm});
  }
  const aerial=[];
  for(const side of [-1,1]){
@@ -64,7 +64,7 @@ export function overdrive({ship,camera,controls,status}){
   g.position.copy(base);g.add(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),tip]),new T.LineBasicMaterial({color:0xc9d7ee})));
   const lamp=new T.Mesh(new T.SphereGeometry(4,8,6),new T.MeshBasicMaterial({color:0x9bc4f3}));lamp.position.copy(tip);g.add(lamp);craft.add(g);aerial.push({g,lamp,glow:0});
  }
- const surfaceMat=new T.MeshLambertMaterial({vertexColors:true});
+ const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map();
  let tileX=NaN,tileZ=NaN;
  const dustHi=new T.Color(0x665f67),dustLo=new T.Color(0x332f3b);
@@ -79,7 +79,7 @@ export function overdrive({ship,camera,controls,status}){
    rgb.push(c.r,c.g,c.b);
   }
   g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));g.computeVertexNormals();
-  const ground=new T.Mesh(g,surfaceMat);scene.add(ground);
+  const ground=new T.Mesh(g,surfaceMat);const wire=new T.LineSegments(new T.WireframeGeometry(g),gridMat);wire.position.y=.35;ground.add(wire);scene.add(ground);
   return ground;
  }
  const dishMat=new T.MeshBasicMaterial({color:0x2a3448,side:T.DoubleSide});
@@ -127,7 +127,7 @@ export function overdrive({ship,camera,controls,status}){
     features.set(key,x===0&&z===0?makeFeature(234,452,2,false,0):x===-1&&z===0?makeFeature(-219,835,1,true,7):h<.27?makeFeature((x+.48)*TILE,(z+.5)*TILE,Math.floor(hash(x,z,67)*4),h<.095,hash(x,z,68)*48):null);
    }
   }
-  for(const [key,g] of tiles)if(!keep.has(key)){scene.remove(g);g.geometry.dispose();tiles.delete(key);const f=features.get(key);if(f)discard(f);features.delete(key);}
+  for(const [key,g] of tiles)if(!keep.has(key)){scene.remove(g);g.geometry.dispose();g.children.forEach(o=>o.geometry?.dispose());tiles.delete(key);const f=features.get(key);if(f)discard(f);features.delete(key);}
  }
  const waveGeo=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(48*3),3));
  const wave=new T.Line(waveGeo,new T.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.91}));wave.frustumCulled=false;wave.visible=false;scene.add(wave);
@@ -211,7 +211,7 @@ export function overdrive({ship,camera,controls,status}){
     const slope=terrainHeight(craft.position.x+forward.x*34,craft.position.z+forward.z*34)-terrainHeight(craft.position.x-forward.x*34,craft.position.z-forward.z*34);
     pitch+=(clamp(vertical.grounded?-slope/68:-vertical.vy*.005,-.42,.42)-pitch)*(1-Math.exp(-dt*5));
     bank+=((-steering*Math.min(.2,Math.abs(speed)*.0015))-bank)*(1-Math.exp(-dt*3));
-    for(const {wheel,pivot,z} of wheels){wheel.rotation.x+=dt*speed*.16;pivot.rotation.y=z>0?-.3*steering:0;}
+    for(const {wheel,pivot,z} of wheels){wheel.rotation.x+=dt*speed*.09;pivot.rotation.y=z>0?-.3*steering:0;}
    }else{
     speed=0;
     const floor=terrainHeight(craft.position.x,craft.position.z)+CLEARANCE;
@@ -221,7 +221,7 @@ export function overdrive({ship,camera,controls,status}){
    craft.quaternion.slerp(rot.setFromEuler(euler.set(pitch,yaw,bank,'YXZ')),1-Math.exp(-dt*7));
    const ext=smoothstep(age,6,9)*(departure>=0?1-smoothstep(departure,0,2):1);
    for(const a of aerial){a.g.scale.setScalar(Math.max(.001,ext));if(a.glow<age)a.lamp.material.color.setHex(0x9bc4f3);}
-   for(const {pivot} of wheels)pivot.scale.setScalar(Math.max(.001,fold));
+   for(const {pivot,x,z,arm} of wheels){pivot.scale.setScalar(Math.max(.001,fold));pivot.position.set(x*(42+63*fold),-10-23*fold,z*65);arm.position.set(x*(35+35*fold),-10-23*fold,z*65);arm.scale.set(Math.max(.001,70*fold),Math.max(.001,fold),Math.max(.001,fold));}
    stream();transmit(dt,ready&&ext>.8);
    sky.position.copy(craft.position);
    camera.position.add(pt.copy(craft.position).sub(prev));controls.target.copy(craft.position);
