@@ -1,14 +1,15 @@
+import {addAlienHull,alienColors} from './alienHull.js';
 import * as T from 'three';
 import {createCockpit} from './cockpit.js';
 export function spaceFX({scene,ship,camera,controls,planets,colors,status,select,back}){
 const cockpit=createCockpit(colors);
-const original=[0xe9bd7d,0x6dd9e7,0xd99bdc,0x8ed8ac,0xbca4fa,0x9bc4f3];let track=false,view=0,wave=0,selected=0,anomaly=null,time=0,auto=true;
+const original=alienColors;let track=false,view=0,wave=0,selected=0,anomaly=null,time=0,auto=true;
 function spread(i,n,min,max){const y=1-2*(i+.5)/n,a=i*2.399963,r=min+(max-min)*((i*.618033913312+.37)%1),k=Math.sqrt(1-y*y);return new T.Vector3(Math.cos(a)*k*r,y*r,Math.sin(a)*k*r)}
-const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.61';
+const aliens=[],packets=[],rocks=[],moons=[],clouds=[];const panel=document.querySelector('#panel');panel.querySelector('b').textContent='GRIMISS AMBIENT — GRAVITRON V3.62';
 const bar=document.createElement('div');panel.append(bar);function button(label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=()=>fn(b);bar.append(b);return b}
 function mat(c){return new T.MeshBasicMaterial({color:c,wireframe:true})}
 function mesh(g,c,parent){const m=new T.LineSegments(new T.EdgesGeometry(g,18),new T.LineBasicMaterial({color:c}));parent.add(m);return m}
-for(let i=0;i<48;i++){const a=new T.Group();scene.add(a);const c=original[i%6];if(i%3===0){const m=mesh(new T.SphereGeometry(65,12,6),c,a);m.scale.y=.25;const dome=mesh(new T.SphereGeometry(25,10,5),c,a);dome.position.y=15}else if(i%3===1){mesh(new T.OctahedronGeometry(65),c,a).scale.set(.7,.5,1.4)}else{mesh(new T.TorusGeometry(50,12,5,16),c,a);mesh(new T.IcosahedronGeometry(22),c,a)}const tip=mesh(new T.SphereGeometry(5,8,6),c,a);tip.position.y=55;a.position.copy(spread(i,48,3375,11062));aliens.push({a,tip,c,i,reply:0})}
+for(let i=0;i<48;i++){const a=new T.Group();scene.add(a);const c=original[i%6];addAlienHull(a,i,c);const tip=mesh(new T.SphereGeometry(5,8,6),c,a);tip.position.y=55;a.position.copy(spread(i,48,3375,11062));aliens.push({a,tip,c,i,reply:0})}
 for(let i=0;i<90;i++){const m=mesh(new T.IcosahedronGeometry(12+Math.random()*30,0),0x637b86,scene);m.position.copy(spread(i,90,2250,12187));rocks.push(m)}
 planets.forEach((p,i)=>{if(i!==2)return;for(let j=0;j<2;j++){const m=mesh(new T.SphereGeometry(j?38:55,12,8),colors[i],scene);moons.push({m,p,i:j})}});
 // Generate soft, irregular multi-scale nebula textures once, not per frame.
