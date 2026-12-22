@@ -190,7 +190,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const realMetal=new T.MeshStandardMaterial({color:0x777b80,roughness:.55,metalness:.45});
  const realTire=new T.MeshStandardMaterial({color:0x292522,roughness:.94});
  const originalMaterials=new WeakMap(),originalVisibility=new WeakMap();
- const realShell=new T.MeshStandardMaterial({color:0xb0a99c,metalness:.35,roughness:.48});
+ const realShell=new T.MeshStandardMaterial({color:0x9caab2,metalness:.58,roughness:.32});
  const realGlass=new T.MeshStandardMaterial({color:0x263c48,metalness:.55,roughness:.22});
  const habitatGlass=new T.MeshPhysicalMaterial({color:0x90b4c5,transparent:true,opacity:.32,roughness:.16,metalness:.15,depthWrite:false,side:T.FrontSide});
  const warmInterior=new T.MeshStandardMaterial({color:0xc39a70,emissive:0xffa45a,emissiveIntensity:.42,roughness:.7});
@@ -318,8 +318,8 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   const rocks=new T.InstancedMesh(rockGeo,rockMat,96),dummy=new T.Object3D();
   for(let i=0;i<96;i++){const x=x0+hash(ix,iz,i+100)*TILE,z=z0+hash(ix,iz,i+200)*TILE;const r=1+Math.pow(hash(ix,iz,i+300),3)*19;dummy.position.set(x,terrainHeight(x,z,relevant),z);dummy.scale.set(r,r*.6,r*.8);dummy.rotation.set(i, i*.7,0);dummy.updateMatrix();rocks.setMatrixAt(i,dummy.matrix);}ground.add(rocks);
   const biome=Math.sin(ix*.72)+Math.cos(iz*.64);
-  const tint=new T.Color(biome>.65?0xd4c4a4:biome<-.65?0x777e91:0xffffff);
-  const cols=new Float32Array(positions.length);for(let i=0;i<cols.length;i+=3){const x=positions[i],z=positions[i+2],y=positions[i+1];const v=.77+.17*Math.sin(x*.008)*Math.cos(z*.007)+.06*Math.sin(x*.043+z*.031);const green=(1-smoothstep(y,-32,12))*(.5+.5*Math.sin(x*.003+z*.002));cols.set([tint.r*v*(1-.35*green),tint.g*v*(1+.14*green),tint.b*v*(1-.22*green)],i);}geo.setAttribute('color',new T.BufferAttribute(cols,3));
+  const tint=new T.Color(0xffffff);
+  const cols=new Float32Array(positions.length);for(let i=0;i<cols.length;i+=3){const x=positions[i],z=positions[i+2],y=positions[i+1];const v=.77+.17*Math.sin(x*.008)*Math.cos(z*.007)+.06*Math.sin(x*.043+z*.031);cols.set([v,v,v],i);}geo.setAttribute('color',new T.BufferAttribute(cols,3));
   if(hash(ix,iz,801)>.48){const channelIndex=Math.floor(hash(ix,iz,802)*channels.length);const crystals=new T.InstancedMesh(crystalGeo,crystalMats[channelIndex],18);const cx=x0+180+hash(ix,iz,803)*540,cz=z0+180+hash(ix,iz,804)*540;
    for(let i=0;i<18;i++){const x=cx+(hash(ix,iz,810+i)-.5)*130,z=cz+(hash(ix,iz,850+i)-.5)*130;const h=5+Math.pow(hash(ix,iz,890+i),2)*22;dummy.position.set(x,terrainHeight(x,z,relevant)+h*1.1,z);dummy.scale.set(h*.28,h*.7,h*.28);dummy.rotation.set((hash(i,ix,2)-.5)*.45,i,(hash(i,iz,3)-.5)*.45);dummy.updateMatrix();crystals.setMatrixAt(i,dummy.matrix);}ground.add(crystals);ground.userData.crystal={p:new T.Vector3(cx,terrainHeight(cx,cz,relevant)+15,cz),c:colors[channels[channelIndex]],name:'CRYSTAL FIELD'};}
   // Low alien scrub and taller umbrella-like organisms, decorative and non-solid.
@@ -404,6 +404,14 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     }else{
      detail(new T.CylinderGeometry(r*.39,r*.42,r*.14,20),windowMat,0,r*.64,0);
      detail(new T.CylinderGeometry(r*.46,r*.39,r*.10,20),realShell,0,r*.75,0);
+    }
+    // Sculpted aerodynamic canopy and continuous illuminated facade bands.
+    const canopy=detail(new T.SphereGeometry(r*.78,32,12,0,Math.PI*2,0,Math.PI/2),realShell,0,r*.58,0);canopy.scale.set(1,.22,1);
+    const facade=detail(new T.TorusGeometry(r*.79,1.8,8,48),windowMat,0,r*.58,0);facade.rotation.x=Math.PI/2;
+    if(variant>=3){
+     const crown=detail(new T.CylinderGeometry(r*.23,r*.43,r*.44,6),darkFrame,0,r*1.83,0);
+     const halo=detail(new T.TorusGeometry(r*.37,2,8,32),windowMat,0,r*1.65,0);halo.rotation.x=Math.PI/2;
+     for(let k=0;k<4;k++){const a=k*Math.PI/2;const fin=detail(new T.BoxGeometry(3,r*.75,r*.24),realShell,Math.cos(a)*r*.58,r*.88,Math.sin(a)*r*.58);fin.rotation.set(0,-a,.22);}
     }
     const door=detail(new T.BoxGeometry(10,9,1),windowMat,0,1,-r-6);for(let j=0;j<8;j++){const a=j*Math.PI/4;const rib=detail(new T.BoxGeometry(2,r*.18,3),habitatTrim,Math.sin(a)*r*.96,r*.15,Math.cos(a)*r*.96);rib.rotation.y=a;}if(variant===0){detail(new T.CylinderGeometry(1,2,r*.27,8),habitatTrim,0,r*1.17,0);detail(new T.SphereGeometry(3,8,6),windowMat,0,r*1.31,0);}
     for(const side of [-1,1])detail(new T.BoxGeometry(1,8,1),trim,side*6,1,-r-6);
