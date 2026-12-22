@@ -201,6 +201,10 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const mountains=new T.InstancedMesh(mountainGeo,mountainMat,36),mountDummy=new T.Object3D();mountains.frustumCulled=false;scene.add(mountains);mountains.visible=false;
  for(let i=0;i<36;i++){const a=i*Math.PI*2/36;const radius=4200+hash(i,0,9)*1800;const h=420+hash(i,0,8)*1250;mountDummy.position.set(Math.cos(a)*radius,h*.18,Math.sin(a)*radius);mountDummy.scale.set(650+hash(i,0,7)*850,h,450+hash(i,0,6)*650);mountDummy.rotation.y=i;mountDummy.updateMatrix();mountains.setMatrixAt(i,mountDummy.matrix);}
  const windowMat=new T.MeshStandardMaterial({color:0x223b49,emissive:0x80b9ce,emissiveIntensity:.35,roughness:.25});
+ const plantStemGeo=new T.CylinderGeometry(.13,.28,1,6),plantCrownGeo=new T.IcosahedronGeometry(1,1);
+ const plantStemMat=new T.MeshStandardMaterial({color:0x59463a,roughness:.92});
+ const plantCrownMat=new T.MeshStandardMaterial({color:0x496c59,roughness:.82,vertexColors:false});
+ const solarMat=new T.MeshStandardMaterial({color:0x233d60,metalness:.65,roughness:.28});
  const windowGeo=new T.BoxGeometry(1,1,1);const habitatTrim=new T.MeshStandardMaterial({color:0x504b43,roughness:.65,metalness:.3});
  
 
@@ -309,6 +313,16 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   const cols=new Float32Array(positions.length);for(let i=0;i<cols.length;i+=3){const v=.77+.17*Math.sin(positions[i]*.008)*Math.cos(positions[i+2]*.007)+.06*Math.sin(positions[i]*.043+positions[i+2]*.031);cols.set([tint.r*v,tint.g*v,tint.b*v],i);}geo.setAttribute('color',new T.BufferAttribute(cols,3));
   if(hash(ix,iz,801)>.48){const channelIndex=Math.floor(hash(ix,iz,802)*channels.length);const crystals=new T.InstancedMesh(crystalGeo,crystalMats[channelIndex],18);const cx=x0+180+hash(ix,iz,803)*540,cz=z0+180+hash(ix,iz,804)*540;
    for(let i=0;i<18;i++){const x=cx+(hash(ix,iz,810+i)-.5)*130,z=cz+(hash(ix,iz,850+i)-.5)*130;const h=4+hash(ix,iz,890+i)*13;dummy.position.set(x,terrainHeight(x,z,relevant)+h*1.1,z);dummy.scale.set(h*.28,h*.7,h*.28);dummy.rotation.set((hash(i,ix,2)-.5)*.45,i,(hash(i,iz,3)-.5)*.45);dummy.updateMatrix();crystals.setMatrixAt(i,dummy.matrix);}ground.add(crystals);ground.userData.crystal={p:new T.Vector3(cx,terrainHeight(cx,cz,relevant)+15,cz),c:colors[channels[channelIndex]],name:'CRYSTAL FIELD'};}
+  // Low alien scrub and taller umbrella-like organisms, decorative and non-solid.
+  const count=biome<-.35?80:biome>.65?24:48;
+  const stems=new T.InstancedMesh(plantStemGeo,plantStemMat,count),crowns=new T.InstancedMesh(plantCrownGeo,plantCrownMat,count*3);
+  const plantColor=new T.Color();
+  for(let i=0;i<count;i++){
+   const x=x0+hash(ix,iz,1100+i)*TILE,z=z0+hash(ix,iz,1300+i)*TILE;
+   const y=roverSurfaceHeight(x,z,(a,b)=>terrainHeight(a,b,relevant));const h=2+Math.pow(hash(ix,iz,1500+i),2)*13;
+   dummy.position.set(x,y+h*.5,z);dummy.rotation.set(0,i,0);dummy.scale.set(h*.32,h,h*.32);dummy.updateMatrix();stems.setMatrixAt(i,dummy.matrix);
+   for(let j=0;j<3;j++){const a=j*2.094+i;dummy.position.set(x+Math.cos(a)*h*.24,y+h*.85+j*h*.06,z+Math.sin(a)*h*.24);dummy.rotation.set(.2*Math.cos(a),a,.2*Math.sin(a));dummy.scale.set(h*.47,h*.14,h*.34);dummy.updateMatrix();crowns.setMatrixAt(i*3+j,dummy.matrix);plantColor.set(biome<-.35?0x6a9c87:0x99865d).multiplyScalar(.65+.35*hash(i,j,41));crowns.setColorAt(i*3+j,plantColor);}
+  }ground.add(stems,crowns);
   styleTile(ground);
   return ground;
  }
@@ -351,6 +365,24 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     const airlock=outlined(new T.BoxGeometry(18,14,15),metal,signalTrim);airlock.position.set(0,0,-r+1);g.add(airlock);
     const windows=new T.InstancedMesh(windowGeo,windowMat,12),d=new T.Object3D();windows.userData.realDetail=true;
     for(let i=0;i<12;i++){const a=i*Math.PI/6;d.position.set(Math.sin(a)*r*.94,r*.23,Math.cos(a)*r*.94);d.rotation.set(0,a,0);d.scale.set(r*.22,r*.12,2);d.updateMatrix();windows.setMatrixAt(i,d.matrix);}g.add(windows);windows.visible=realistic;const collar=new T.Mesh(new T.CylinderGeometry(r*.99,r*1.04,3,32),habitatTrim);collar.position.y=r*.1;collar.userData.realDetail=true;collar.visible=realistic;g.add(collar);
+    // Keep architectural additions inside the existing surveyed footprint.
+    const detail=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.userData.realDetail=true;m.visible=realistic;g.add(m);return m;};
+    const variant=Math.floor(hash(Math.round(x+a),Math.round(z+b),72)*3);
+    if(variant===0){
+     detail(new T.CylinderGeometry(r*.24,r*.32,r*.45,12),habitatTrim,0,r*.68,0);
+     detail(new T.CylinderGeometry(r*.28,r*.28,r*.10,16),windowMat,0,r*.91,0);
+     detail(new T.CylinderGeometry(r*.34,r*.28,r*.09,16),realShell,0,r*1.01,0);
+    }else if(variant===1){
+     for(const side of [-1,1]){
+      const panel=detail(new T.BoxGeometry(r*.46,2,r*.33),solarMat,side*r*.55,r*.54,0);panel.rotation.z=side*.28;
+      detail(new T.BoxGeometry(3,r*.26,3),habitatTrim,side*r*.55,r*.42,0);
+     }
+    }else{
+     detail(new T.CylinderGeometry(r*.39,r*.42,r*.14,20),windowMat,0,r*.64,0);
+     detail(new T.CylinderGeometry(r*.46,r*.39,r*.10,20),realShell,0,r*.75,0);
+    }
+    const door=detail(new T.BoxGeometry(10,9,1),windowMat,0,1,-r-6);
+    for(const side of [-1,1])detail(new T.BoxGeometry(1,8,1),trim,side*6,1,-r-6);
    }
    padY=terrainHeight(px,pz);
    const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.52),side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,padY-y+2,pz-z);group.add(pad);
@@ -361,7 +393,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  }
  function discard(f){
   scene.remove(f.group);if(f.ufo)scene.remove(f.ufo);
-  for(const root of [f.group,f.ufo])root?.traverse(o=>{if(o.isInstancedMesh)o.dispose();else if(o.geometry)o.geometry.dispose();const m=originalMaterials.get(o)||o.material;if(m&&![metal,rimMat,realShell,realGlass,realMetal,realTire,windowMat,habitatTrim].includes(m))m.dispose();});
+  for(const root of [f.group,f.ufo])root?.traverse(o=>{if(o.isInstancedMesh)o.dispose();else if(o.geometry)o.geometry.dispose();const m=originalMaterials.get(o)||o.material;if(m&&![metal,rimMat,realShell,realGlass,realMetal,realTire,windowMat,habitatTrim,solarMat].includes(m))m.dispose();});
  }
  let streamJob=null;
  function stream(landing=false){
