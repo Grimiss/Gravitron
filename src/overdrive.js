@@ -5,6 +5,14 @@ import {roverSweep,roverDetour} from './roverClearance.js';
 import {createLunarLandmark,landmarkOffset} from './lunarLandmark.js';
 import {addAlienHull} from './alienHull.js';
 import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {clone as cloneModel} from 'three/addons/utils/SkeletonUtils.js';
+const modelCache=new Map();
+export function loadOverdriveAsset(url){
+ if(!modelCache.has(url)){const promise=new GLTFLoader().loadAsync(url).then(g=>g.scene).catch(e=>{modelCache.delete(url);throw e;});modelCache.set(url,promise);}
+ return modelCache.get(url).then(model=>cloneModel(model));
+}
+
 
 const {clamp,smoothstep}=T.MathUtils;
 const TILE=900, RES=42, CLEARANCE=19, GRAVITY=52;
@@ -127,7 +135,7 @@ export function roverVertical(state,ground,dt){
 }
 
 export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
- let realistic=false;try{realistic=localStorage.getItem('overdrive-realism')==='true';}catch{}
+ let quality='WIREFRAME';try{quality=localStorage.getItem('overdrive-quality')||(localStorage.getItem('overdrive-realism')==='true'?'REALISM':'WIREFRAME');}catch{}if(!['WIREFRAME','REALISM','ULTRA'].includes(quality))quality='WIREFRAME';let realistic=quality!=='WIREFRAME';
  const scene=new T.Scene();scene.background=new T.Color(0x030409);scene.fog=new T.FogExp2(0x07160c,.00021);
  scene.add(new T.HemisphereLight(0xc8d7f0,0x716478,2.1));
  const sunlight=new T.DirectionalLight(0xf6e9d7,2.2);sunlight.position.set(-5,3,-4);scene.add(sunlight);
@@ -240,11 +248,13 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  }
 
  function styleObject(root){root.traverse(o=>{if(o.userData.hideInRealism)o.visible=!realistic;if(o.userData.solidAlien)o.visible=realistic;if(o.isMesh&&!o.userData.realDetail&&!Array.isArray(o.material)){if(!originalMaterials.has(o))originalMaterials.set(o,o.material);const m=originalMaterials.get(o);const g=o.geometry.type;const small=g==='SphereGeometry'&&o.geometry.parameters.radius<=5;const signal=g==='TorusGeometry'||g==='RingGeometry'||small;if(!signal){o.material=realistic?(o.userData.habitatGlazing?habitatGlass:(m===tire?realTire:m===metal?realMetal:g==='SphereGeometry'?realShell:root===craft?realGlass:realShell)):m;}}if(o.isLineSegments||(root===craft&&o.isLine&&o.geometry.attributes.position.count>2)){if(!originalVisibility.has(o))originalVisibility.set(o,o.visible);o.visible=realistic?false:originalVisibility.get(o);}});}
- const toggle=document.createElement('button');toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');toggle.style.cssText='position:fixed;left:12px;bottom:48px;z-index:5;padding:8px;background:#172832;color:white;border:1px solid #637984;display:none';
+ const ultraAssets=new Map();
+ function attachUltraAsset(parent,url,size){if(ultraAssets.has(parent))return;const entry={model:null};ultraAssets.set(parent,entry);loadOverdriveAsset(url).then(model=>{if(ultraAssets.get(parent)!==entry)return;const bounds=new T.Box3().setFromObject(model),extent=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());const scale=size/Math.max(extent.x,extent.y,extent.z,1e-6);model.scale.multiplyScalar(scale);model.position.sub(center.multiplyScalar(scale));model.position.y+=extent.y*scale*.5;model.visible=quality==='ULTRA';parent.add(model);entry.model=model;}).catch(()=>ultraAssets.delete(parent));}
+ const toggle=document.createElement('button');toggle.textContent='OVERDRIVE: '+quality;toggle.style.cssText='position:fixed;left:12px;bottom:48px;z-index:5;padding:8px;background:#172832;color:white;border:1px solid #637984;display:none';
  toggle.style.cssText='display:none';(document.getElementById('panel')||document.body).append(toggle);
  function styleTile(g){g.material=realistic?realisticGround:surfaceMat;g.children[0].visible=!realistic;for(let i=1;i<g.children.length;i++)g.children[i].visible=realistic;}
- function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00027:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffc28a:0xf6e9d7);sunlight.intensity=realistic?2.8:2.2;styleObject(craft);for(const f of flybys)styleObject(f.ship);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
- toggle.onclick=()=>{realistic=!realistic;try{localStorage.setItem('overdrive-realism',String(realistic));}catch{}applyRealism();};const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
+ function applyRealism(){for(const entry of ultraAssets.values())if(entry.model)entry.model.visible=quality==='ULTRA';scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00027:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffc28a:0xf6e9d7);sunlight.intensity=quality==='ULTRA'?3.4:realistic?2.8:2.2;realisticGround.bumpScale=quality==='ULTRA'?7:5;scene.fog.density=quality==='ULTRA'?.00020:realistic?.00027:.00021;styleObject(craft);for(const f of flybys)styleObject(f.ship);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+quality;}
+ toggle.onclick=()=>{quality=['WIREFRAME','REALISM','ULTRA'][(['WIREFRAME','REALISM','ULTRA'].indexOf(quality)+1)%3];realistic=quality!=='WIREFRAME';try{localStorage.setItem('overdrive-quality',quality);localStorage.setItem('overdrive-realism',String(realistic));}catch{}applyRealism();};const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map(),surveyed=new Map();
  let vertexTileX=NaN,vertexTileZ=NaN,vertexData=null;
  function terrainVertex(x,z){
@@ -423,7 +433,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   }
   styleObject(group);if(ufo)styleObject(ufo);return {group,dish,feed,ufo,px,pz,padY,channel,phase,x,z,solids:station?area.slice(0,-1):area};
  }
- function discard(f){
+ function discard(f){for(const root of [f.group,f.ufo])root?.traverse(o=>{const entry=ultraAssets.get(o);if(entry){if(entry.model)o.remove(entry.model);ultraAssets.delete(o);}});
   scene.remove(f.group);if(f.ufo)scene.remove(f.ufo);
   for(const root of [f.group,f.ufo])root?.traverse(o=>{if(o.isInstancedMesh)o.dispose();else if(o.geometry)o.geometry.dispose();const m=originalMaterials.get(o)||o.material;if(m&&![metal,rimMat,realShell,realGlass,realMetal,realTire,windowMat,habitatTrim,solarMat,habitatGlass,warmInterior,darkFrame].includes(m))m.dispose();});
  }
