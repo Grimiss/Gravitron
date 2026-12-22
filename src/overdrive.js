@@ -15,7 +15,7 @@ function craters(ix,iz){
  return Array.from({length:3},(_,i)=>({x:(ix+.12+.76*hash(ix,iz,i+1))*TILE,z:(iz+.13+.74*hash(ix,iz,i+15))*TILE,r:66+hash(ix,iz,i+29)*114,d:19+hash(ix,iz,i+43)*53}))
   .filter(c=>Math.hypot(c.x,c.z)>245&&first.every(f=>Math.hypot(c.x-f.x,c.z-f.z)>c.r+f.r*.88));
 }
-const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32]]
+const dwellings=[[-85,-38,30],[-160,-29,36],[-243,-40,32],[-119,-108,34],[-202,-108,37],[-274,-118,29],[-48,-105,28],[-152,-174,32],[35,-90,22],[38,-170,25],[-45,-220,23],[-250,-220,24]]
  .map(([x,z,r])=>[x*2.15+90,z*2.15+30,Math.round(r*2.2)]);
 const radarFootprint=[0,0,62],padFootprint=[-139,154,49];
 const radarStandHeight=37;
@@ -239,11 +239,11 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   for(let i=0;i<dustN;i++)if(dustLife[i]>0){dustLife[i]-=dt;dustData[i*3+1]+=dt*7;dustData[i*3]+=dt*4;if(dustLife[i]<=0)dustData[i*3+1]=1e8;}dustGeo.attributes.position.needsUpdate=true;
  }
 
- function styleObject(root){root.traverse(o=>{if(o.isMesh&&!o.userData.realDetail&&!Array.isArray(o.material)){if(!originalMaterials.has(o))originalMaterials.set(o,o.material);const m=originalMaterials.get(o);const g=o.geometry.type;const small=g==='SphereGeometry'&&o.geometry.parameters.radius<=5;const signal=g==='TorusGeometry'||g==='RingGeometry'||small;if(!signal){o.material=realistic?(o.userData.habitatGlazing?habitatGlass:(m===tire?realTire:m===metal?realMetal:g==='SphereGeometry'?realShell:root===craft?realGlass:realShell)):m;}}if(o.isLineSegments||(root===craft&&o.isLine&&o.geometry.attributes.position.count>2)){if(!originalVisibility.has(o))originalVisibility.set(o,o.visible);o.visible=realistic?false:originalVisibility.get(o);}});}
+ function styleObject(root){root.traverse(o=>{if(o.userData.hideInRealism)o.visible=!realistic;if(o.userData.solidAlien)o.visible=realistic;if(o.isMesh&&!o.userData.realDetail&&!Array.isArray(o.material)){if(!originalMaterials.has(o))originalMaterials.set(o,o.material);const m=originalMaterials.get(o);const g=o.geometry.type;const small=g==='SphereGeometry'&&o.geometry.parameters.radius<=5;const signal=g==='TorusGeometry'||g==='RingGeometry'||small;if(!signal){o.material=realistic?(o.userData.habitatGlazing?habitatGlass:(m===tire?realTire:m===metal?realMetal:g==='SphereGeometry'?realShell:root===craft?realGlass:realShell)):m;}}if(o.isLineSegments||(root===craft&&o.isLine&&o.geometry.attributes.position.count>2)){if(!originalVisibility.has(o))originalVisibility.set(o,o.visible);o.visible=realistic?false:originalVisibility.get(o);}});}
  const toggle=document.createElement('button');toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');toggle.style.cssText='position:fixed;left:12px;bottom:48px;z-index:5;padding:8px;background:#172832;color:white;border:1px solid #637984;display:none';
  toggle.style.cssText='display:none';(document.getElementById('panel')||document.body).append(toggle);
  function styleTile(g){g.material=realistic?realisticGround:surfaceMat;g.children[0].visible=!realistic;for(let i=1;i<g.children.length;i++)g.children[i].visible=realistic;}
- function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00027:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffc28a:0xf6e9d7);sunlight.intensity=realistic?2.8:2.2;styleObject(craft);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
+ function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00027:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffc28a:0xf6e9d7);sunlight.intensity=realistic?2.8:2.2;styleObject(craft);for(const f of flybys)styleObject(f.ship);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
  toggle.onclick=()=>{realistic=!realistic;try{localStorage.setItem('overdrive-realism',String(realistic));}catch{}applyRealism();};const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map(),surveyed=new Map();
  let vertexTileX=NaN,vertexTileZ=NaN,vertexData=null;
@@ -376,7 +376,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     for(let i=0;i<12;i++){const a=i*Math.PI/6;d.position.set(Math.sin(a)*r*.94,r*.23,Math.cos(a)*r*.94);d.rotation.set(0,a,0);d.scale.set(r*.22,r*.12,2);d.updateMatrix();windows.setMatrixAt(i,d.matrix);}g.add(windows);windows.visible=realistic;const collar=new T.Mesh(new T.CylinderGeometry(r*.99,r*1.04,3,32),habitatTrim);collar.position.y=r*.1;collar.userData.realDetail=true;collar.visible=realistic;g.add(collar);
     // Keep architectural additions inside the existing surveyed footprint.
     const detail=(geo,mat,x,y,z)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);m.userData.realDetail=true;m.visible=realistic;g.add(m);return m;};
-    const variant=Math.floor(hash(Math.round(x+a),Math.round(z+b),72)*3);
+    const variant=Math.floor(hash(Math.round(x+a),Math.round(z+b),72)*5);
     detail(new T.CylinderGeometry(r*.88,r*.88,3,32),warmInterior,0,1,0);
     detail(new T.CylinderGeometry(r*.16,r*.22,r*.48,12),darkFrame,0,r*.24,0);
     for(let k=0;k<6;k++){
@@ -395,6 +395,12 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
       const panel=detail(new T.BoxGeometry(r*.46,2,r*.33),solarMat,side*r*.55,r*.54,0);panel.rotation.z=side*.28;
       detail(new T.BoxGeometry(3,r*.26,3),habitatTrim,side*r*.55,r*.42,0);
      }
+    }else if(variant>=3){
+     dome.userData.hideInRealism=true;dome.visible=!realistic;
+     detail(new T.BoxGeometry(r*1.35,r*.85,r*1.25),darkFrame,0,r*.42,0);
+     detail(new T.BoxGeometry(r*1.45,4,r*1.35),realShell,0,r*.87,0);
+     for(let k=-2;k<=2;k++)detail(new T.BoxGeometry(r*.19,r*.18,2),warmInterior,k*r*.24,r*.57,-r*.63);
+     if(variant===3){for(const side of [-1,1])detail(new T.CylinderGeometry(r*.19,r*.23,r*.65,16),realMetal,side*r*.35,r*1.19,0);}else{detail(new T.BoxGeometry(r*.65,r*.8,r*.65),realShell,0,r*1.25,0);detail(new T.BoxGeometry(r*.67,r*.24,r*.67),windowMat,0,r*1.65,0);}
     }else{
      detail(new T.CylinderGeometry(r*.39,r*.42,r*.14,20),windowMat,0,r*.64,0);
      detail(new T.CylinderGeometry(r*.46,r*.39,r*.10,20),realShell,0,r*.75,0);
@@ -405,7 +411,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    padY=terrainHeight(px,pz);
    const pad=new T.Mesh(new T.RingGeometry(40,47,24),new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(.52),side:T.DoubleSide}));pad.rotation.x=-Math.PI/2;pad.position.set(px-x,padY-y+2,pz-z);group.add(pad);
    const variant=Math.floor(phase)%3;
-   ufo=addAlienHull(new T.Group(),variant,color);ufo.scale.setScalar(.87);scene.add(ufo);
+   ufo=solidAlien(addAlienHull(new T.Group(),variant,color),variant,color);ufo.scale.setScalar(.87);scene.add(ufo);
   }
   styleObject(group);if(ufo)styleObject(ufo);return {group,dish,feed,ufo,px,pz,padY,channel,phase,x,z,solids:station?area.slice(0,-1):area};
  }
@@ -475,11 +481,21 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  // Drifting patrols complement the pad launches. Each pass is anchored once
  // in world space so the fleet does not slide or reset as the rover moves.
  const traffic=new T.Group();traffic.name='Overdrive UFO traffic';scene.add(traffic);
+ function solidAlien(group,variant,color){
+ const hull=new T.MeshStandardMaterial({color:0x78838b,metalness:.65,roughness:.36}),dark=new T.MeshStandardMaterial({color:0x26343e,metalness:.5,roughness:.3}),glow=new T.MeshBasicMaterial({color});
+ const solid=new T.Group();solid.userData.solidAlien=true;solid.visible=realistic;group.add(solid);
+ const part=(geo,mat,x=0,y=0,z=0)=>{const m=new T.Mesh(geo,mat);m.userData.realDetail=true;m.position.set(x,y,z);solid.add(m);return m;};
+ if(variant%3===0){part(new T.SphereGeometry(65,32,16),hull).scale.y=.25;part(new T.SphereGeometry(25,24,12),dark,0,13,0).scale.y=.65;part(new T.TorusGeometry(58,2,8,40),glow).rotation.x=Math.PI/2;}
+ else if(variant%3===1){part(new T.OctahedronGeometry(65,1),hull).scale.set(.7,.5,1.4);part(new T.SphereGeometry(22,20,12),dark,0,18,18).scale.set(.8,.45,1.4);for(const x of [-25,25]){part(new T.CylinderGeometry(9,12,28,12),dark,x,-5,-45).rotation.x=Math.PI/2;part(new T.CircleGeometry(8,16),glow,x,-5,-60).rotation.y=Math.PI;}}
+ else{part(new T.TorusGeometry(50,12,12,40),hull);part(new T.IcosahedronGeometry(22,2),dark);part(new T.TorusGeometry(50,2,6,40),glow,0,0,10);}
+ for(let k=0;k<8;k++){const a=k*Math.PI/4;part(new T.SphereGeometry(2.4,8,6),glow,Math.cos(a)*38,-8,Math.sin(a)*38);}
+ styleObject(group);return group;
+ }
  const flybys=Array.from({length:6},(_,i)=>{
   const channel=channels[i%channels.length];
-  const ship=addAlienHull(new T.Group(),i,colors[channel]);ship.userData.mixChannel=channel;ship.name='UFO flyby';ship.scale.setScalar(.78+i%3*.12);
+  const ship=solidAlien(addAlienHull(new T.Group(),i,colors[channel]),i,colors[channel]);ship.userData.mixChannel=channel;ship.name='UFO flyby';ship.scale.setScalar(.78+i%3*.12);
   ship.visible=false;traffic.add(ship);
-  const materials=[...new Set(ship.children.map(m=>m.material))];
+  const materials=[...new Set(ship.children.filter(m=>m.material).map(m=>m.material))];
   for(const m of materials){m.transparent=true;m.opacity=0;m.depthWrite=false;}
   return {ship,materials,curve:null,cycle:-1,period:33+i*2,phase:5+i*4,channel,high:i%3===2};
  });
