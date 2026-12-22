@@ -105,7 +105,8 @@ export function terrainHeight(x,z,near){
  const region=.5+.5*Math.sin(x*.00043+Math.cos(z*.00051)*1.7);
  const ridge=Math.pow(.5+.5*Math.sin(x*.0014+z*.00072+1.4*Math.sin(z*.0011)),3);
  const valley=Math.exp(-Math.pow(Math.sin(z*.00105+x*.00037+Math.sin(x*.0008))/.31,2));
- y+=blend*(region*115*ridge-45*valley+24*Math.sin(x*.0019-z*.0012));
+ y+=blend*(region*165*ridge-70*valley+24*Math.sin(x*.0019-z*.0012));
+ const canyon=Math.exp(-Math.pow(Math.sin(x*.00071+Math.sin(z*.00063)*.8)/.19,2));y-=smoothstep(distance,1800,4200)*canyon*85;
  return y;
 }
 // Match THREE.PlaneGeometry's triangle split, not the analytic height
@@ -224,10 +225,21 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const rockGeo=new T.IcosahedronGeometry(1,1),rockMat=new T.MeshStandardMaterial({color:0x80604b,roughness:1});
  const rp=rockGeo.attributes.position;for(let i=0;i<rp.count;i++){const x=rp.getX(i),y=rp.getY(i),z=rp.getZ(i),n=1+.18*Math.sin(x*9+y*7)*Math.cos(z*11);rp.setXYZ(i,x*n,y*n,z*n);}rockGeo.computeVertexNormals();
  const crystalGeo=new T.LatheGeometry([new T.Vector2(.65,-1.55),new T.Vector2(1,-1.2),new T.Vector2(.85,.65),new T.Vector2(0,1.55)],6),crystalMats=channels.map(c=>new T.MeshStandardMaterial({color:colors[c],emissive:colors[c],emissiveIntensity:.24,roughness:.19,metalness:.42}));
- const mountainGeo=new T.SphereGeometry(1,32,16,0,Math.PI*2,0,Math.PI/2),mountainMat=new T.MeshStandardMaterial({color:0x775747,roughness:1,flatShading:true});
- const mp=mountainGeo.attributes.position;for(let i=0;i<mp.count;i++){const x=mp.getX(i),y=mp.getY(i),z=mp.getZ(i);mp.setXYZ(i,x*(1+.12*Math.sin(z*12)),Math.pow(Math.max(0,y),1.25)*(.85+.23*Math.sin(x*19+z*13)+.15*Math.cos(z*27-y*18)),z*(1+.15*Math.cos(x*11)));}mountainGeo.computeVertexNormals();mountainMat.flatShading=false;
- const mountains=new T.InstancedMesh(mountainGeo,mountainMat,36),mountDummy=new T.Object3D();mountains.frustumCulled=false;scene.add(mountains);mountains.visible=false;
- for(let i=0;i<36;i++){const a=i*Math.PI*2/36;const radius=4200+hash(i,0,9)*1800;const h=650+hash(i,0,8)*1800;mountDummy.position.set(Math.cos(a)*radius,-160,Math.sin(a)*radius);mountDummy.scale.set(350+hash(i,0,7)*750,h,300+hash(i,0,6)*650);mountDummy.rotation.y=i;mountDummy.updateMatrix();mountains.setMatrixAt(i,mountDummy.matrix);}
+ // Continuous, overlapping eroded ridge profiles instead of isolated pointed peaks.
+ const mountainGeo=new T.PlaneGeometry(2,2,64,40);mountainGeo.rotateX(-Math.PI/2);
+ const mp=mountainGeo.attributes.position;
+ const mc=new Float32Array(mp.count*3);
+ for(let i=0;i<mp.count;i++){
+ const x=mp.getX(i),z=mp.getZ(i),edge=Math.max(0,1-x*x)*Math.max(0,1-z*z);
+ const ridge=.42+.18*Math.sin(x*5+z*2)+.13*Math.cos(x*11-z*5)+.07*Math.sin(x*23+z*17);
+ const crest=Math.pow(Math.max(0,1-Math.abs(z-.16*Math.sin(x*6))),2.1);
+ const y=edge*(ridge*.65+crest*.48+.035*Math.sin(x*43+z*31));
+ mp.setY(i,y);const shade=.78+.12*Math.sin(y*42+x*2)+.07*Math.cos(x*27+z*18);mc.set([shade,shade,shade],i*3);
+ }
+ mountainGeo.setAttribute('color',new T.BufferAttribute(mc,3));mountainGeo.computeVertexNormals();
+ const mountainMat=new T.MeshStandardMaterial({color:0x9a7359,roughness:1,vertexColors:true});
+ const mountains=new T.InstancedMesh(mountainGeo,mountainMat,28),mountDummy=new T.Object3D();mountains.frustumCulled=false;scene.add(mountains);mountains.visible=false;
+ for(let i=0;i<28;i++){const a=i*Math.PI*2/28;const radius=4800+hash(i,0,9)*1900;const h=750+hash(i,0,8)*1250;mountDummy.position.set(Math.cos(a)*radius,-240,Math.sin(a)*radius);mountDummy.scale.set(1100+hash(i,0,7)*1100,h,850+hash(i,0,6)*850);mountDummy.rotation.y=-a+Math.PI/2;mountDummy.updateMatrix();mountains.setMatrixAt(i,mountDummy.matrix);}
  const windowMat=new T.MeshStandardMaterial({color:0x223b49,emissive:0x80b9ce,emissiveIntensity:.35,roughness:.25});
  const plantStemGeo=new T.CylinderGeometry(.13,.28,1,6),plantCrownGeo=new T.IcosahedronGeometry(1,1);
  const plantStemMat=new T.MeshStandardMaterial({color:0x59463a,roughness:.92});
@@ -703,7 +715,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     else craft.position.y=Math.max(floor,groundAt(craft.position.x,craft.position.z)+CLEARANCE)+2470*(1-smoothstep(age,0,8));
     settleWheels(support);
    }else for(const {arm} of wheels)arm.rotation.z=0;
-   if(quality==='ULTRA'){sunlight.target.position.set(craft.position.x,groundAt(craft.position.x,craft.position.z),craft.position.z);sunlight.position.copy(sunlight.target.position).add(new T.Vector3(-850,520,-680));}wheelEffects(dt,groundedTravel&&!!vertical?.grounded);skyDome.position.copy(craft.position);skyDome.material.uniforms.time.value=age;mountains.position.set(craft.position.x,0,craft.position.z);planet.position.copy(craft.position).add(new T.Vector3(-4200,2800,8500));
+   if(quality==='ULTRA'){sunlight.target.position.set(craft.position.x,groundAt(craft.position.x,craft.position.z),craft.position.z);sunlight.position.copy(sunlight.target.position).add(new T.Vector3(-850,520,-680));}wheelEffects(dt,groundedTravel&&!!vertical?.grounded);skyDome.position.copy(craft.position);skyDome.material.uniforms.time.value=age;mountains.position.set(Math.round(craft.position.x/24000)*24000,0,Math.round(craft.position.z/24000)*24000);planet.position.copy(craft.position).add(new T.Vector3(-4200,2800,8500));
    transmit(dt,ready&&ext>.8);
    sky.position.copy(craft.position);
    camera.position.add(pt.copy(craft.position).sub(prev));controls.target.copy(craft.position);
