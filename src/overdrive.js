@@ -120,6 +120,7 @@ export function roverVertical(state,ground,dt){
 }
 
 export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
+ let realistic=false;try{realistic=localStorage.getItem('overdrive-realism')==='true';}catch{}
  const scene=new T.Scene();scene.background=new T.Color(0x030409);scene.fog=new T.FogExp2(0x07160c,.00021);
  scene.add(new T.HemisphereLight(0xc8d7f0,0x716478,2.1));
  const sunlight=new T.DirectionalLight(0xf6e9d7,2.2);sunlight.position.set(-5,3,-4);scene.add(sunlight);
@@ -172,7 +173,22 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   g.add(rod,cap);g.visible=false;
   return g;
  });
- const surfaceMat=new T.MeshBasicMaterial({color:0x031009});const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
+ const surfaceMat=new T.MeshBasicMaterial({color:0x031009});
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+ const ctx=canvas.getContext('2d');const pixels=ctx.createImageData(256,256);
+ for(let y=0;y<256;y++)for(let x=0;x<256;x++){const i=(y*256+x)*4;const n=hash(x,y,91);const broad=Math.sin(x*.049)*Math.cos(y*.049)*13;const v=n*37+broad;pixels.data.set([128+v,83+v*.8,54+v*.65,255],i);}
+ ctx.putImageData(pixels,0,0);
+ const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;
+ const realisticGround=new T.MeshStandardMaterial({map:tex,bumpMap:tex,bumpScale:2.5,roughness:.98});
+ const realMetal=new T.MeshStandardMaterial({color:0x777b80,roughness:.55,metalness:.45});
+ const realTire=new T.MeshStandardMaterial({color:0x292522,roughness:.94});
+ const originalMaterials=new WeakMap();
+ function styleObject(root){root.traverse(o=>{if(o.isMesh&&(o.material===metal||o.material===tire||originalMaterials.has(o))){if(!originalMaterials.has(o))originalMaterials.set(o,o.material);const m=originalMaterials.get(o);o.material=realistic?(m===tire?realTire:realMetal):m;}if(o.isLineSegments&&o.parent!==root&&o.material===rimMat)o.visible=!realistic;});}
+ const toggle=document.createElement('button');toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');toggle.style.cssText='position:fixed;left:12px;bottom:48px;z-index:5;padding:8px;background:#172832;color:white;border:1px solid #637984;display:none';
+ document.body.append(toggle);
+ function styleTile(g){g.material=realistic?realisticGround:surfaceMat;g.children[0].visible=!realistic;}
+ function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00035:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffd0a0:0xf6e9d7);styleObject(craft);for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
+ toggle.onclick=()=>{realistic=!realistic;try{localStorage.setItem('overdrive-realism',String(realistic));}catch{}applyRealism();};const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map(),surveyed=new Map();
  let vertexTileX=NaN,vertexTileZ=NaN,vertexData=null;
  function terrainVertex(x,z){
@@ -241,8 +257,8 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   }
   // Store identical vertices in both buffers, allowing independent GPU disposal.
   const geometry=index=>new T.BufferGeometry().setIndex(index.clone()).setAttribute('position',new T.BufferAttribute(positions,3));
-  const ground=new T.Mesh(geometry(triIndex),surfaceMat);ground.name='Lunar terrain tile';
-  const wire=new T.LineSegments(geometry(edgeIndex),gridMat);wire.position.y=.35;ground.add(wire);
+  const geo=geometry(triIndex);geo.computeVertexNormals();const uv=new Float32Array(positions.length/3*2);for(let i=0;i<positions.length/3;i++){uv[i*2]=positions[i*3]/100;uv[i*2+1]=positions[i*3+2]/100;}geo.setAttribute('uv',new T.BufferAttribute(uv,2));const ground=new T.Mesh(geo,surfaceMat);ground.name='Lunar terrain tile';
+  const wire=new T.LineSegments(geometry(edgeIndex),gridMat);wire.position.y=.35;ground.add(wire);styleTile(ground);
   return ground;
  }
  const warmTiles=new Map();
@@ -449,6 +465,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  return {
   scene,craft,
   enter(){
+   toggle.style.display='block';applyRealism();
    age=0;departure=-1;yaw=0;speed=0;bank=0;pitch=0;packet=null;wave.visible=false;signalWait=1.5;vertical=null;manualTime=0;avoidSide=0;
    craft.position.set(0,2500,0);for(const f of flybys){f.curve=null;f.cycle=-1;f.ship.visible=false;}craft.quaternion.identity();craft.scale.setScalar(.4);
    for(const g of frontAerials){g.visible=false;g.scale.setScalar(.001);}
@@ -456,7 +473,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    controls.target.copy(craft.position);camera.up.set(0,1,0);camera.position.set(0,2580,-315);camera.lookAt(craft.position);stream(true);
   },
   depart(){if(departure<0){departureHeight=craft.position.y-terrainHeight(craft.position.x,craft.position.z);departure=0;}},
-  exit(){const offset=camera.position.clone().sub(craft.position);ship.quaternion.copy(craft.quaternion);camera.position.copy(ship.position).add(offset);controls.target.copy(ship.position);},
+  exit(){toggle.style.display='none';const offset=camera.position.clone().sub(craft.position);ship.quaternion.copy(craft.quaternion);camera.position.copy(ship.position).add(offset);controls.target.copy(ship.position);},
   update(dt,{pilot=true,autoCam=true,cameraReturning=false,cruise=35,x=0,y=0}={}){
    if(dt<=0)return false;
    age+=dt;if(departure>=0)departure+=dt;
