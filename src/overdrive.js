@@ -192,8 +192,8 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const originalMaterials=new WeakMap(),originalVisibility=new WeakMap();
  const realShell=new T.MeshStandardMaterial({color:0xb0a99c,metalness:.35,roughness:.48});
  const realGlass=new T.MeshStandardMaterial({color:0x263c48,metalness:.55,roughness:.22});
- const skyDome=new T.Mesh(new T.SphereGeometry(14000,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{},vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 p; void main(){vec3 d=normalize(p);float h=max(d.y,0.);vec3 c=mix(vec3(.72,.49,.32),vec3(.16,.22,.32),pow(h,.55));float sun=pow(max(dot(d,normalize(vec3(-.7,.25,-.6))),0.),350.);gl_FragColor=vec4(c+sun*vec3(1.,.8,.5),1.);}'}));scene.add(skyDome);skyDome.visible=false;
- const planet=new T.Mesh(new T.SphereGeometry(740,32,24),new T.MeshStandardMaterial({color:0x938e85,roughness:1,fog:false}));scene.add(planet);planet.visible=false;
+ const skyDome=new T.Mesh(new T.SphereGeometry(14000,32,16),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{time:{value:0}},vertexShader:'varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform float time; varying vec3 p; float cloud(vec2 q){return sin(q.x)*cos(q.y)*.5+sin(q.x*2.13+q.y*.7)*.23+cos(q.y*4.1-q.x)*.12;} void main(){vec3 d=normalize(p);float h=max(d.y,0.);vec3 c=mix(vec3(.69,.43,.27),vec3(.085,.17,.29),pow(h,.48));vec2 q=d.xz/(h+.19)*4.+vec2(time*.013,0.);float cl=smoothstep(.22,.64,cloud(q))*smoothstep(.04,.18,h);c=mix(c,vec3(.68,.53,.44),cl*.48);float a=max(dot(d,normalize(vec3(-.7,.25,-.6))),0.);gl_FragColor=vec4(c+pow(a,24.)*vec3(.38,.19,.07)+pow(a,900.)*vec3(1.,.86,.62),1.);}'}));scene.add(skyDome);skyDome.visible=false;
+ const planet=new T.Mesh(new T.SphereGeometry(740,32,24),new T.MeshStandardMaterial({color:0x938e85,roughness:1,fog:false}));scene.add(planet);planet.visible=false;const ring=new T.Mesh(new T.RingGeometry(980,1570,96),new T.MeshBasicMaterial({color:0xb6a38e,side:T.DoubleSide,transparent:true,opacity:.48,fog:false,depthWrite:false}));ring.rotation.x=1.12;ring.rotation.z=.35;planet.add(ring);
  const rockGeo=new T.IcosahedronGeometry(1,1),rockMat=new T.MeshStandardMaterial({color:0x80604b,roughness:1});
  const crystalGeo=new T.CylinderGeometry(.56,1,3.1,6,2),crystalMats=channels.map(c=>new T.MeshStandardMaterial({color:colors[c],emissive:colors[c],emissiveIntensity:.24,roughness:.19,metalness:.42}));
  const mountainGeo=new T.SphereGeometry(1,32,16,0,Math.PI*2,0,Math.PI/2),mountainMat=new T.MeshStandardMaterial({color:0x775747,roughness:1,flatShading:true});
@@ -203,7 +203,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const windowMat=new T.MeshStandardMaterial({color:0x223b49,emissive:0x80b9ce,emissiveIntensity:.35,roughness:.25});
  const plantStemGeo=new T.CylinderGeometry(.13,.28,1,6),plantCrownGeo=new T.IcosahedronGeometry(1,1);
  const plantStemMat=new T.MeshStandardMaterial({color:0x59463a,roughness:.92});
- const plantCrownMat=new T.MeshStandardMaterial({color:0x496c59,roughness:.82,vertexColors:false});
+ const plantCrownMat=new T.MeshStandardMaterial({color:0xffffff,roughness:.82,vertexColors:false});
  const solarMat=new T.MeshStandardMaterial({color:0x233d60,metalness:.65,roughness:.28});
  const windowGeo=new T.BoxGeometry(1,1,1);const habitatTrim=new T.MeshStandardMaterial({color:0x504b43,roughness:.65,metalness:.3});
  
@@ -234,7 +234,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
  const toggle=document.createElement('button');toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');toggle.style.cssText='position:fixed;left:12px;bottom:48px;z-index:5;padding:8px;background:#172832;color:white;border:1px solid #637984;display:none';
  toggle.style.cssText='display:none';(document.getElementById('panel')||document.body).append(toggle);
  function styleTile(g){g.material=realistic?realisticGround:surfaceMat;g.children[0].visible=!realistic;for(let i=1;i<g.children.length;i++)g.children[i].visible=realistic;}
- function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00019:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffd0a0:0xf6e9d7);styleObject(craft);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
+ function applyRealism(){scene.background.setHex(realistic?0xb78d70:0x030409);scene.fog.color.setHex(realistic?0xb78d70:0x07160c);scene.fog.density=realistic?.00019:.00021;sky.visible=!realistic;sunlight.color.setHex(realistic?0xffc28a:0xf6e9d7);sunlight.intensity=realistic?2.8:2.2;styleObject(craft);for(const f of features.values())if(f){styleObject(f.group);if(f.ufo)styleObject(f.ufo);}skyDome.visible=planet.visible=mountains.visible=realistic;for(const f of features.values())if(f)f.group.traverse(o=>{if(o.userData.realDetail)o.visible=realistic;});horizon.visible=!realistic;tracks.visible=dust.visible=realistic;for(const g of [...tiles.values(),...warmTiles.values()])styleTile(g);toggle.textContent='OVERDRIVE: '+(realistic?'HIGH REALISM':'WIREFRAME');}
  toggle.onclick=()=>{realistic=!realistic;try{localStorage.setItem('overdrive-realism',String(realistic));}catch{}applyRealism();};const gridMat=new T.LineBasicMaterial({color:0x36d66b,transparent:true,opacity:.65});
  const tiles=new Map(),features=new Map(),surveyed=new Map();
  let vertexTileX=NaN,vertexTileZ=NaN,vertexData=null;
@@ -321,7 +321,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
    const x=x0+hash(ix,iz,1100+i)*TILE,z=z0+hash(ix,iz,1300+i)*TILE;
    const y=roverSurfaceHeight(x,z,(a,b)=>terrainHeight(a,b,relevant));const h=2+Math.pow(hash(ix,iz,1500+i),2)*13;
    dummy.position.set(x,y+h*.5,z);dummy.rotation.set(0,i,0);dummy.scale.set(h*.32,h,h*.32);dummy.updateMatrix();stems.setMatrixAt(i,dummy.matrix);
-   for(let j=0;j<3;j++){const a=j*2.094+i;dummy.position.set(x+Math.cos(a)*h*.24,y+h*.85+j*h*.06,z+Math.sin(a)*h*.24);dummy.rotation.set(.2*Math.cos(a),a,.2*Math.sin(a));dummy.scale.set(h*.47,h*.14,h*.34);dummy.updateMatrix();crowns.setMatrixAt(i*3+j,dummy.matrix);plantColor.set(biome<-.35?0x6a9c87:0x99865d).multiplyScalar(.65+.35*hash(i,j,41));crowns.setColorAt(i*3+j,plantColor);}
+   for(let j=0;j<3;j++){const a=j*2.094+i;dummy.position.set(x+Math.cos(a)*h*.24,y+h*.85+j*h*.06,z+Math.sin(a)*h*.24);dummy.rotation.set(.2*Math.cos(a),a,.2*Math.sin(a));dummy.scale.set(h*.53,h*.11,h*.29);dummy.updateMatrix();crowns.setMatrixAt(i*3+j,dummy.matrix);plantColor.set(biome<-.35?0x6a9c87:0x99865d).multiplyScalar(.65+.35*hash(i,j,41));crowns.setColorAt(i*3+j,plantColor);}
   }ground.add(stems,crowns);
   styleTile(ground);
   return ground;
@@ -381,7 +381,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
      detail(new T.CylinderGeometry(r*.39,r*.42,r*.14,20),windowMat,0,r*.64,0);
      detail(new T.CylinderGeometry(r*.46,r*.39,r*.10,20),realShell,0,r*.75,0);
     }
-    const door=detail(new T.BoxGeometry(10,9,1),windowMat,0,1,-r-6);
+    const door=detail(new T.BoxGeometry(10,9,1),windowMat,0,1,-r-6);for(let j=0;j<8;j++){const a=j*Math.PI/4;const rib=detail(new T.BoxGeometry(2,r*.18,3),habitatTrim,Math.sin(a)*r*.96,r*.15,Math.cos(a)*r*.96);rib.rotation.y=a;}if(variant===0){detail(new T.CylinderGeometry(1,2,r*.27,8),habitatTrim,0,r*1.17,0);detail(new T.SphereGeometry(3,8,6),windowMat,0,r*1.31,0);}
     for(const side of [-1,1])detail(new T.BoxGeometry(1,8,1),trim,side*6,1,-r-6);
    }
    padY=terrainHeight(px,pz);
@@ -619,7 +619,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
     else craft.position.y=Math.max(floor,groundAt(craft.position.x,craft.position.z)+CLEARANCE)+2470*(1-smoothstep(age,0,8));
     settleWheels(support);
    }else for(const {arm} of wheels)arm.rotation.z=0;
-   wheelEffects(dt,groundedTravel&&!!vertical?.grounded);skyDome.position.copy(craft.position);mountains.position.set(craft.position.x,0,craft.position.z);planet.position.copy(craft.position).add(new T.Vector3(-4200,2800,8500));
+   wheelEffects(dt,groundedTravel&&!!vertical?.grounded);skyDome.position.copy(craft.position);skyDome.material.uniforms.time.value=age;mountains.position.set(craft.position.x,0,craft.position.z);planet.position.copy(craft.position).add(new T.Vector3(-4200,2800,8500));
    transmit(dt,ready&&ext>.8);
    sky.position.copy(craft.position);
    camera.position.add(pt.copy(craft.position).sub(prev));controls.target.copy(craft.position);
