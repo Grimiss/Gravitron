@@ -91,6 +91,13 @@ export function terrainHeight(x,z,near){
  }
  let y=18*Math.sin(x*.004)*Math.sin(z*.0045)+12*Math.sin(z*.0104+x*.007)+7*Math.cos(x*.020-z*.016);
  for(const c of near)y+=bowl(c,x,z);
+ // Continuous regional geology, shared by rendering, suspension and foundations.
+ const distance=Math.hypot(x,z);
+ const blend=smoothstep(distance,850,2400);
+ const region=.5+.5*Math.sin(x*.00043+Math.cos(z*.00051)*1.7);
+ const ridge=Math.pow(.5+.5*Math.sin(x*.0014+z*.00072+1.4*Math.sin(z*.0011)),3);
+ const valley=Math.exp(-Math.pow(Math.sin(z*.00105+x*.00037+Math.sin(x*.0008))/.31,2));
+ y+=blend*(region*115*ridge-45*valley+24*Math.sin(x*.0019-z*.0012));
  return y;
 }
 // Match THREE.PlaneGeometry's triangle split, not the analytic height
@@ -298,7 +305,7 @@ export function overdrive({ship,camera,controls,status,frontAntennae=[]}){
   const rocks=new T.InstancedMesh(rockGeo,rockMat,48),dummy=new T.Object3D();
   for(let i=0;i<48;i++){const x=x0+hash(ix,iz,i+100)*TILE,z=z0+hash(ix,iz,i+200)*TILE;const r=1+Math.pow(hash(ix,iz,i+300),2)*12;dummy.position.set(x,terrainHeight(x,z,relevant),z);dummy.scale.set(r,r*.6,r*.8);dummy.rotation.set(i, i*.7,0);dummy.updateMatrix();rocks.setMatrixAt(i,dummy.matrix);}ground.add(rocks);
   const biome=Math.sin(ix*.72)+Math.cos(iz*.64);
-  const tint=new T.Color(biome>.65?0xc8b7a0:biome<-.65?0x806d82:0xffffff);
+  const tint=new T.Color(biome>.65?0xd4c4a4:biome<-.65?0x777e91:0xffffff);
   const cols=new Float32Array(positions.length);for(let i=0;i<cols.length;i+=3){const v=.77+.17*Math.sin(positions[i]*.008)*Math.cos(positions[i+2]*.007)+.06*Math.sin(positions[i]*.043+positions[i+2]*.031);cols.set([tint.r*v,tint.g*v,tint.b*v],i);}geo.setAttribute('color',new T.BufferAttribute(cols,3));
   if(hash(ix,iz,801)>.48){const channelIndex=Math.floor(hash(ix,iz,802)*channels.length);const crystals=new T.InstancedMesh(crystalGeo,crystalMats[channelIndex],18);const cx=x0+180+hash(ix,iz,803)*540,cz=z0+180+hash(ix,iz,804)*540;
    for(let i=0;i<18;i++){const x=cx+(hash(ix,iz,810+i)-.5)*130,z=cz+(hash(ix,iz,850+i)-.5)*130;const h=4+hash(ix,iz,890+i)*13;dummy.position.set(x,terrainHeight(x,z,relevant)+h*1.1,z);dummy.scale.set(h*.28,h*.7,h*.28);dummy.rotation.set((hash(i,ix,2)-.5)*.45,i,(hash(i,iz,3)-.5)*.45);dummy.updateMatrix();crystals.setMatrixAt(i,dummy.matrix);}ground.add(crystals);ground.userData.crystal={p:new T.Vector3(cx,terrainHeight(cx,cz,relevant)+15,cz),c:colors[channels[channelIndex]],name:'CRYSTAL FIELD'};}
